@@ -1,0 +1,31 @@
+Subsystem,Item,Exact Model / Spec,Qty,Unit Price (INR),Total (INR),Seller,Link,Date Checked
+Sensing,Waterproof ultrasonic level sensor,JSN-SR04T waterproof probe (2.5m cable 25-450cm),1,345,345,Robocraze,https://robocraze.com/products/waterproof-ultrasonic-sensor,2026-12-03
+Sensing,Waterproof temperature probe,DS18B20 stainless probe (1m cable for sound-speed comp.),1,73,73,Robocraze,https://robocraze.com/products/ds18b20-waterproof-digital-thermometer-sensor-probe,2026-12-03
+Sensing,Battery voltage monitor,25V DC resistive voltage sensor module,1,19,19,Robocraze,https://robocraze.com/products/voltage-sensor-module-25v,2026-12-03
+Controllers,Main bridge microcontroller,ESP32-WROOM-32 38-pin WiFi+BLE Dev Board,1,455,455,Robocraze,https://robocraze.com/products/esp32-development-board,2026-12-03
+Controllers,Far-end bridge microcontroller,ESP32 30-pin CP2102 Dev Board,1,449,449,Robocraze,https://robocraze.com/products/nodemcu-32-wifi-bluetooth-esp32-development-board30-pin,2026-12-03
+Comms,4G LTE Cat-1 modem (India B3/B5/B40),ADIY SIMCom A7670C 4G LTE Breakout Board,1,1349,1349,Robocraze,https://robocraze.com/products/a7670c-gsm-4g-breakout-board-adiy,2026-12-03
+Comms,External 4G LTE SMA antenna,2G/3G/4G LTE SMA-Male Mast Antenna,1,122,122,Robocraze,https://robocraze.com/products/4g-sma-antenna-with-2g-3g-4g-support,2026-12-03
+Comms,Bridge end-to-end LoRa transceivers,SX1278 Ra-02 433 MHz LoRa Module,2,379,758,Robocraze,https://robocraze.com/products/sx1278-lora-module-ra-02-433mhz-wireless-spread-spectrum-transmission,2026-12-03
+Comms,433 MHz LoRa antennas,433 MHz uFL Whip Antenna,2,50,100,Robocraze,https://robocraze.com/products/433mhz-antenna-with-ufl-connector,2026-12-03
+Comms,IoT M2M SIM + 1-yr data/SMS plan,Sensorise QoSIM / Airtel-Jio M2M Annual Pack (~100MB/mo + SMS),1,1050,1050,Sensorise (India),https://sensorise.net/,2026-12-03
+Signals & Barriers,Light-duty barrier actuators (both ends),12V DC 100mm Stroke 1500N Linear Actuator (built-in limit switches),2,2748,5496,QuartzComponents,https://quartzcomponents.com/products/linear-actuator-stroke-length-12v-100mm-7mm-s,2026-12-03
+Signals & Barriers,Opto-isolated relay boards (actuator H-bridge + strobe),4-Channel 5V Relay Board,2,172,344,Robocraze,https://robocraze.com/products/4-channel-5v-relay-board,2026-12-03
+Signals & Barriers,Red strobe lights + hooter (both ends),Promax 12V Red LED Strobe Warning Light w/ 103dB Hooter,2,499,998,Probots,https://probots.co.in/promax-12v-red-strobe-warning-light-with-hooter-flashing-alarm.html,2026-12-03
+Signals & Barriers,Bridge caution/closed LED signboard,P10 Outdoor LED Dot Matrix Panel 32x16 HUB12 (320x160mm),1,779,779,Hubtronics,https://hubtronics.in/P10-green-outdoor,2026-12-03
+Signals & Barriers,Authorised manual barrier reset switch,PBS-11B 12mm Momentary Pushbutton Switch,1,19,19,Robocraze,https://robocraze.com/products/red-pbs-11b-2pin-12mm-no-lock-push-button-momentary-switch-3a-250v,2026-12-03
+Power (Main),Main node solar panel,20W 12V Polycrystalline Solar Panel (74x35 cm),1,1762,1762,Robu.in,https://robu.in/product/20w-12v-solar-panel-74-x-35-cm/,2026-12-03
+Power (Main),Main node battery bank (120 Wh),WATTNINE 12V 10Ah Lithium Pack w/ BMS (1-yr warranty),1,2547,2547,QuartzComponents,https://quartzcomponents.com/products/12v-10ah-rechargeable-lithium-battery-with-warranty-includes-bms-for-agricultural-industial-and-commercial-application,2026-12-03
+Power (Far-End),Far-end node solar panel,Loom Solar 10 Wp 12V PV Module,1,999,999,Loom Solar,https://www.loomsolar.com/products/loom-10-watt-12-v-solar-panel,2026-12-03
+Power (Far-End),Far-end node battery bank (60 Wh),WATTNINE 12V 5Ah Lithium Pack w/ BMS (1-yr warranty),1,1535,1535,QuartzComponents,https://quartzcomponents.com/products/12v-5ah-li-ion-3c-battery-pack-with-1-year-warranty,2026-12-03
+Power (Both),Solar charge controllers,10A 12V/24V Smart Solar Charge Controller w/ LCD,2,332,664,QuartzComponents,https://quartzcomponents.com/products/10a-smart-solar-charge-controller-with-timer-and-usb-mobile-charger-socket,2026-12-03
+Power (Both),12V-to-5V buck converters,LM2596 DC-DC Step-Down Buck Module w/ Display,2,126,252,Robocraze,https://robocraze.com/products/lm2596-dc-dc-step-down-buck-module-with-display,2026-12-03
+Power (Both),Inline fuse holders,5x20mm Panel/Inline Fuse Holder,2,14,28,QuartzComponents,https://quartzcomponents.com/products/fuse-holder-5x20mm,2026-12-03
+Enclosures & Wiring,Weatherproof controller enclosures,IP65 Waterproof ABS Junction Box 240x120x75mm,2,455,910,QuartzComponents,https://quartzcomponents.com/products/ip65-waterproof-abs-plastic-junction-box-240x120x75-mm-with-mounting-holes,2026-12-03
+Enclosures & Wiring,Waterproof cable glands,PG9 IP68 Nylon Cable Gland (DIA-15mm),8,5,40,QuartzComponents,https://quartzcomponents.com/products/pg9-cable-gland-connector-dia-15mm-plastic-nylon-gland-black,2026-12-03
+Enclosures & Wiring,Battery & signal wiring,12AWG Silicone Battery Wire (1m) + 5-color Hookup Pack,1,266,266,QuartzComponents/Robocraze,https://quartzcomponents.com/products/12awg-silicone-wire-red-1-meter-high-quality-ultra-flexible-for-battery-packs,2026-12-03
+Fabrication & Site,Under-deck sensor mount + barrier arms + mast,Local mild-steel bracketry & 2x light PVC/Al arms (est.),1,500,500,Local hardware (Dehradun/Rishikesh),Local fabrication quote,2026-12-03
+Installation,Field installation & commissioning,1-day 2-technician bridge mounting & test (est.),1,800,800,Local technician,Field labour estimate,2026-12-03
+Subtotal,Hardware + SIM + Fabrication + Installation,Sum of all 27 line items above,1,22659,22659,-,-,2026-12-03
+Contingency,10% Engineering & Price Contingency,10% buffer on subtotal,1,2266,2266,-,-,2026-12-03
+TOTAL,Complete Installed System Cost (1-Yr Data),Strictly under Rs 25000 cap,1,24925,24925,-,-,2026-12-03

@@ -1,0 +1,14 @@
+node,component,supply_V,active_mA,sleep_mA,normal_duty_pct,normal_Wh_day,close_duty_pct,close_Wh_day,notes
+Main Bridge Node,ESP32-WROOM-32 (Main MCU),5.0,80.0,2.0,1.0,0.38,25.0,2.93,Deep sleep 2mA; 3s wake/5min normal; 25% active in L3
+Main Bridge Node,JSN-SR04T + DS18B20 (power-gated),5.0,32.0,0.0,0.5,0.02,8.333,0.36,MOSFET-gated; 0mA sleep; 1/min sampling in L3
+Main Bridge Node,SIM A7670C 4G LTE Cat-1,5.0,160.0,3.0,1.333,0.69,15.0,3.62,15-min MQTT burst normal; frequent telemetry/SMS in L3
+Main Bridge Node,SX1278 LoRa 433 MHz (Main),3.3,120.0,1.5,0.1,0.15,2.0,0.35,Syncs state changes & heartbeats to far-end node
+Main Bridge Node,10A Solar Controller + V-divider,12.0,6.0,0.0,100.0,1.73,100.0,1.73,Continuous controller & divider quiescent draw
+Main Bridge Node,Promax 12V Red Strobe + Hooter (Main),12.0,300.0,0.0,0.0,0.0,25.0,21.6,OFF normal; pulsed 25% duty (0.5s on / 1.5s off) in L3
+Main Bridge Node,P10 Outdoor LED Signboard (32x16),5.0,1200.0,0.0,0.0,0.0,20.0,32.73,OFF normal; flashing 'CAUTION'/'CLOSED' banner in L2/L3
+Main Bridge Node,12V Linear Actuator (Main barrier),12.0,2500.0,0.0,0.0,0.0,0.035,0.25,30s total travel per close/open cycle
+Far-End Bridge Node,ESP32 (Far-End MCU),5.0,70.0,2.0,1.667,0.43,20.0,2.13,Wakes periodically on LoRa sync; active in L3
+Far-End Bridge Node,SX1278 LoRa 433 MHz (Far-End),3.3,12.0,1.5,5.0,0.18,10.0,0.23,Channel Activity Detection (CAD) polling
+Far-End Bridge Node,10A Solar Controller (Far-End),12.0,6.0,0.0,100.0,1.73,100.0,1.73,Continuous controller quiescent draw
+Far-End Bridge Node,Promax 12V Red Strobe (Far-End),12.0,300.0,0.0,0.0,0.0,25.0,21.6,OFF normal; pulsed 25% duty in L3
+Far-End Bridge Node,12V Linear Actuator (Far-End barrier),12.0,2500.0,0.0,0.0,0.0,0.035,0.25,30s total travel per close/open cycle

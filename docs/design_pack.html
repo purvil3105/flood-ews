@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Design Pack — Highway Bridge Flood Early-Warning System (Case 1)</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 15mm 14mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 9.5pt; line-height: 1.42; color: #1f2937; }
+  h1 { font-size: 18pt; color: #0f172a; border-bottom: 2.5px solid #1d4ed8; padding-bottom: 6px; margin-bottom: 6px; }
+  h2 { font-size: 12.5pt; color: #1e3a8a; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-top: 16px; page-break-after: avoid; }
+  h3 { font-size: 10.5pt; color: #1f2937; margin-top: 10px; page-break-after: avoid; }
+  .kpi-row { display: flex; gap: 10px; margin: 10px 0 14px 0; }
+  .kpi { flex: 1; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 8px 10px; text-align: center; }
+  .kpi .val { font-size: 14pt; font-weight: bold; color: #1d4ed8; }
+  .kpi .lbl { font-size: 8pt; color: #374151; }
+  .callout { background: #f8fafc; border-left: 4px solid #1d4ed8; padding: 8px 12px; margin: 8px 0; font-size: 9pt; }
+  table { width: 100%; border-collapse: collapse; margin: 5px 0 8px 0; font-size: 7.5pt; page-break-inside: auto; }
+  th { background: #1e3a8a; color: white; text-align: left; padding: 3.5px 4.5px; font-weight: 600; }
+  td { border-bottom: 1px solid #e5e7eb; padding: 2.6px 4.5px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f9fafb; }
+  tr { page-break-inside: avoid; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 8px 10px; border-radius: 5px; font-size: 7.6pt; line-height: 1.32; overflow-x: auto; white-space: pre-wrap; page-break-inside: avoid; }
+  .page-break { page-break-before: always; }
+  ul { margin: 4px 0 8px 18px; padding: 0; }
+  li { margin-bottom: 3px; }
+</style>
+</head>
+<body>
+
+<h1>Highway Bridge Flood Early-Warning System — Engineering Design Pack</h1>
+<p style="color:#4b5563;margin-top:0;">Case Study 1 | River Wharfe Validation (2021–2025, 15-min) + Off-Grid Indian Highway Hardware Design | Date: 2026-12-03</p>
+
+<div class="kpi-row">
+  <div class="kpi"><div class="val">₹24,925</div><div class="lbl">Total Installed BOM (incl. 10% contingency &amp; 1-yr SIM)</div></div>
+  <div class="kpi"><div class="val">172 min</div><div class="lbl">Median L3 Lead Time (210 min on Unseen Test)</div></div>
+  <div class="kpi"><div class="val">15 / 16</div><div class="lbl">Events ≥ 60 min Lead (6/6 on Unseen Test)</div></div>
+  <div class="kpi"><div class="val">1.00 / yr</div><div class="lbl">Strict False L3 Rate (0.00/yr Lenient)</div></div>
+  <div class="kpi"><div class="val">100.0%</div><div class="lbl">Python ↔ ESP32 C++ Parity (660/660 samples)</div></div>
+</div>
+
+<h2>1. Executive Summary</h2>
+<p>This design pack presents an off-grid, solar-powered flood early-warning system for a two-lane, 6-span highway bridge subject to rapid flash rises, floating debris, weak cellular coverage, and multi-day monsoon cloud cover. The architecture combines a low-cost under-deck non-contact ultrasonic sensor (with air-temperature compensation and 7-ping median filtering) at the bridge, an upstream gauge posting over cellular MQTT, and a dual-path ESP32 state machine: cloud-primary prediction plus autonomous local fallback (<strong>Variant D</strong>) driving red strobe beacons, a P10 caution/closure sign, and dual 12 V linear-actuator barrier arms even if the server or cellular network fails.</p>
+<div class="callout"><strong>Headline Simulation Result:</strong> Level 3 (Close Bridge) fired <strong>172 minutes</strong> (median; unseen 2024–2025 test median <strong>210 min</strong>) before danger level in <strong>15 of 16 events</strong> (<strong>6 of 6</strong> unseen test events), with <strong>1.00 false L3 alerts per year</strong> (train 1.00/yr, test 1.00/yr) and zero misses even across a 6-hour blind data gap on the rising limb of Event 15.</div>
+
+<h2>2. Site Context, Vertical Geometry &amp; Assumptions</h2>
+<ul>
+  <li><strong>Bridge Geometry:</strong> 6-span two-lane highway crossing (~150 m deck). Sensor mounted under the soffit at mid-span (away from pier turbulence/debris jams) at <code>deck_bottom = HFL + 1.5 m = 6.359 m</code>.</li>
+  <li><strong>Ultrasonic Range Envelope (JSN-SR04T, 0.25–4.50 m):</strong> At HFL (<code>4.859 m</code>), air gap is <code>1.50 m</code> (&gt; <code>0.25 m</code> blind zone). At Danger (<code>3.115 m</code>) and Warning (<code>2.311 m</code>), air gaps are <code>3.24 m</code> and <code>4.05 m</code>. Below <code>1.86 m</code> stage (gap &gt; 4.50 m), no-echo is classified explicitly as <code>LOW_WATER_BELOW_RANGE</code> rather than a fault.</li>
+  <li><strong>Solar Sizing Context:</strong> Himalayan foothill highway monsoon climate (Rishikesh/Dehradun, 30.10°N, 78.29°E), using NASA POWER 2021–2024 daily GHI (worst 5-day rolling monsoon spell = <code>1.64 kWh/m²/day</code>).</li>
+  <li><strong>Key Design Assumptions:</strong> All assumptions (gauge representation, train-only tuning, strict 12-h false-alarm horizon, light-duty swing barrier arms) are tracked in <code>ASSUMPTIONS.md</code> and Appendix B.</li>
+</ul>
+
+<h2>3. River Selection &amp; Hydrological Data</h2>
+<p>Using <code>src/screen_rivers.py</code> across 80 UK Environment Agency same-river gauge pairs (10–50 km apart, 2021–2025), <strong>River Wharfe: Addingham (Upstream) → Collingham (Bridge)</strong> was selected for its 29.21 km main-stem reach, 7.00-hour flood-wave lag (<code>420 min</code>), highest level predictability (<code>R² = 0.93</code>), 2.46 m stage range, and 99.995% data completeness (OGL v3.0). Hourly rainfall and temperature were fetched from Open-Meteo ERA5 (CC-BY 4.0).</p>
+<table><thead><tr><th>river</th><th>upstream_name</th><th>bridge_name</th><th>dist_km</th><th>lag_min</th><th>lag_corr_rise</th><th>bridge_miss_pct</th><th>stage_range_m</th><th>danger_events</th><th>max_3h_rise_m</th></tr></thead><tbody><tr><td>River Ure</td><td>Kilgram Bridge</td><td>Ure level</td><td>28.04</td><td>420</td><td>0.618</td><td>1.82</td><td>4.62</td><td>11</td><td>2.229</td></tr><tr><td>River Nidd</td><td>Birstwith</td><td>Skip Br. K.Hammerton</td><td>25.52</td><td>735</td><td>0.392</td><td>0.01</td><td>3.957</td><td>11</td><td>1.383</td></tr><tr><td>River Wharfe</td><td>Otley</td><td>Cock Beck Sluices</td><td>29.19</td><td>495</td><td>0.359</td><td>3.68</td><td>4.844</td><td>13</td><td>3.158</td></tr><tr><td>River Wharfe</td><td>Addingham</td><td>Collingham</td><td>29.21</td><td>420</td><td>0.438</td><td>0.01</td><td>2.457</td><td>16</td><td>2.05</td></tr><tr><td>River Wear</td><td>Witton Park</td><td>Chester Le Street</td><td>23.09</td><td>435</td><td>0.622</td><td>0.0</td><td>1.644</td><td>19</td><td>1.091</td></tr><tr><td>River Tyne</td><td>Haltwhistle</td><td>Corbridge</td><td>27.9</td><td>225</td><td>0.499</td><td>0.0</td><td>1.87</td><td>23</td><td>2.105</td></tr></tbody></table>
+<ul>
+  <li><strong>Locked Bridge Levels (2021–2025 valid samples):</strong> Median = <code>0.658 m</code> | Warning (98th pct) = <code>2.311 m</code> | Danger (99.5th pct) = <code>3.115 m</code> | HFL = <code>4.859 m</code> | Deck Bottom = <code>6.359 m</code>.</li>
+  <li><strong>Chronological Train/Test Split (<code>2024-01-01</code>):</strong> Train 2021–2023 (3.00 yr, <strong>10 danger events</strong>) used strictly for fitting and tuning; Test 2024–2025 (2.00 yr, <strong>6 danger events</strong>) held out untouched.</li>
+</ul>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase1_lag_xcorr.png" style="max-width:76%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 1: Cross-correlation of 15-minute river rise showing 420-min (7.00 h) travel lag from Addingham to Collingham.</figcaption></figure>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase1_river_overview.png" style="max-width:96%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 2: 5-year River Wharfe stage record (2021–2025) with 16 danger crossings, Warning/Danger/HFL lines, and 2024-01-01 split.</figcaption></figure>
+
+<div class="page-break"></div>
+<h2>4. System Architecture</h2>
+<p>The system uses a <strong>hybrid edge + cloud architecture</strong>. Upstream readings post over 4G MQTT to the cloud server, which runs the full predictive state machine and dispatches L1 (Site Engineer), L2 (Highway Patrol + Caution Sign), and L3 (All + Red Strobes + Dual Barriers). Simultaneously, the bridge ESP32 runs an autonomous local state machine (<code>final_state = max(local_state, remote_state)</code>) and syncs across the 150 m bridge deck to the far-end node via 433 MHz LoRa.</p>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase2_system_diagram.png" style="max-width:96%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 3: End-to-end hybrid edge + cloud system diagram with Variant D autonomous fallback path.</figcaption></figure>
+
+<h2>5. Sensor Selection &amp; Debris/Silt Survival</h2>
+<table>
+  <thead><tr><th>Option</th><th>Approx. Cost</th><th>Pros</th><th>Cons for This Site</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td><strong>JSN-SR04T Waterproof Ultrasonic + DS18B20</strong></td><td>₹345 + ₹73</td><td>Non-contact (above debris &amp; silt); IP67 probe; 2.5 m cable</td><td>0.25 m blind zone; 4.5 m range; temp &amp; rain/foam noise</td><td><strong>SELECTED</strong> (under-deck mount + 7-ping median + temp comp.)</td></tr>
+    <tr><td>24/80 GHz Non-Contact Radar</td><td>₹18,000–₹45,000+</td><td>Immune to temp, rain, foam; 10–30 m range</td><td>Single unit exceeds or consumes entire ₹25,000 budget</td><td>Rejected (budget; future upgrade)</td></tr>
+    <tr><td>Submersible Pressure (4–20 mA)</td><td>₹2,500–₹6,000</td><td>Full depth range; immune to air/foam</td><td>Submerged: vulnerable to log impacts, silt burial, cable snag</td><td>Rejected (debris &amp; silt risk)</td></tr>
+    <tr><td>Float / Shaft Encoder in Well</td><td>₹8,000+ civil</td><td>Mechanically simple</td><td>Needs concrete stilling well on pier; silts up</td><td>Rejected (civil cost &amp; silting)</td></tr>
+  </tbody>
+</table>
+<p><strong>Supporting Sensors:</strong> <code>DS18B20</code> stainless air-temp probe compensates sound speed <code>c(T) = 331.3 + 0.606·T</code>; 25 V resistive divider monitors battery health; local rain gauge was omitted in favour of upstream gauge + rainfall feed to preserve budget for dual-end barriers.</p>
+
+<h2>6. Communication Choice &amp; Weak-Signal Strategy</h2>
+<table>
+  <thead><tr><th>Option</th><th>Cost</th><th>Assessment</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td><strong>4G LTE Cat-1 (SIMCom A7670C) + SMA Mast Antenna + SMS Fallback</strong></td><td>₹1,349 + ₹122 + ₹1,050/yr SIM</td><td>Supports Indian LTE bands B1/B3/B5/B8/B40 (Airtel &amp; Jio); external mast improves weak bridge RSSI; SMS fallback delivers L2/L3 when packet data drops</td><td><strong>SELECTED</strong></td></tr>
+    <tr><td>2G GSM (SIM800L)</td><td>~₹350</td><td>2G/3G sunset in India; incompatible with Jio</td><td>Rejected (obsolescence)</td></tr>
+    <tr><td>NB-IoT</td><td>~₹1,800</td><td>Uneven rural highway tower activation &amp; limited retail M2M SIMs</td><td>Rejected (coverage risk)</td></tr>
+    <tr><td>433 MHz LoRa (SX1278 Ra-02)</td><td>₹379 × 2</td><td>Ideal for 150 m bridge end-to-end link; needs gateway for cloud backhaul</td><td>Used for bridge span link (and Variant A)</td></tr>
+    <tr><td>Satellite (Iridium/Inmarsat)</td><td>₹25,000+</td><td>Far exceeds total ₹25,000 budget</td><td>Rejected (cost)</td></tr>
+  </tbody>
+</table>
+<p><strong>Annual Data Volume:</strong> Normal mode sends 96 telemetry + 24 heartbeat packets/day (~150 B each = 17.6 KB/day). Across ~30 storm days/year at 1-min cadence (210.9 KB/day), total usage is <strong>11.93 MB/year</strong> (&lt; 1 MB/month average).</p>
+
+<div class="page-break"></div>
+<h2>7. Bill of Materials (BOM) — Verified 2026-12-03</h2>
+<p>All 27 components below were verified from Indian suppliers on 2026-12-03. Industrial highway boom barriers exceed ₹25,000; this design uses light-duty PVC/aluminium swing arms driven by 12 V 1500 N linear actuators with built-in limit switches at both bridge ends.</p>
+<table><thead><tr><th>Subsystem</th><th>Item</th><th>Exact Model / Spec</th><th>Qty</th><th>Unit Price (INR)</th><th>Total (INR)</th><th>Seller</th><th>Link</th><th>Date Checked</th></tr></thead><tbody><tr><td>Sensing</td><td>Waterproof ultrasonic level sensor</td><td>JSN-SR04T waterproof probe (2.5m cable 25-450cm)</td><td>1</td><td>₹345</td><td>₹345</td><td>Robocraze</td><td><a href="https://robocraze.com/products/waterproof-ultrasonic-sensor">robocraze.com/products/waterpro...</a></td><td>2026-12-03</td></tr><tr><td>Sensing</td><td>Waterproof temperature probe</td><td>DS18B20 stainless probe (1m cable for sound-speed comp.)</td><td>1</td><td>₹73</td><td>₹73</td><td>Robocraze</td><td><a href="https://robocraze.com/products/ds18b20-waterproof-digital-thermometer-sensor-probe">robocraze.com/products/ds18b20-...</a></td><td>2026-12-03</td></tr><tr><td>Sensing</td><td>Battery voltage monitor</td><td>25V DC resistive voltage sensor module</td><td>1</td><td>₹19</td><td>₹19</td><td>Robocraze</td><td><a href="https://robocraze.com/products/voltage-sensor-module-25v">robocraze.com/products/voltage-...</a></td><td>2026-12-03</td></tr><tr><td>Controllers</td><td>Main bridge microcontroller</td><td>ESP32-WROOM-32 38-pin WiFi+BLE Dev Board</td><td>1</td><td>₹455</td><td>₹455</td><td>Robocraze</td><td><a href="https://robocraze.com/products/esp32-development-board">robocraze.com/products/esp32-de...</a></td><td>2026-12-03</td></tr><tr><td>Controllers</td><td>Far-end bridge microcontroller</td><td>ESP32 30-pin CP2102 Dev Board</td><td>1</td><td>₹449</td><td>₹449</td><td>Robocraze</td><td><a href="https://robocraze.com/products/nodemcu-32-wifi-bluetooth-esp32-development-board30-pin">robocraze.com/products/nodemcu-...</a></td><td>2026-12-03</td></tr><tr><td>Comms</td><td>4G LTE Cat-1 modem (India B3/B5/B40)</td><td>ADIY SIMCom A7670C 4G LTE Breakout Board</td><td>1</td><td>₹1,349</td><td>₹1,349</td><td>Robocraze</td><td><a href="https://robocraze.com/products/a7670c-gsm-4g-breakout-board-adiy">robocraze.com/products/a7670c-g...</a></td><td>2026-12-03</td></tr><tr><td>Comms</td><td>External 4G LTE SMA antenna</td><td>2G/3G/4G LTE SMA-Male Mast Antenna</td><td>1</td><td>₹122</td><td>₹122</td><td>Robocraze</td><td><a href="https://robocraze.com/products/4g-sma-antenna-with-2g-3g-4g-support">robocraze.com/products/4g-sma-a...</a></td><td>2026-12-03</td></tr><tr><td>Comms</td><td>Bridge end-to-end LoRa transceivers</td><td>SX1278 Ra-02 433 MHz LoRa Module</td><td>2</td><td>₹379</td><td>₹758</td><td>Robocraze</td><td><a href="https://robocraze.com/products/sx1278-lora-module-ra-02-433mhz-wireless-spread-spectrum-transmission">robocraze.com/products/sx1278-l...</a></td><td>2026-12-03</td></tr><tr><td>Comms</td><td>433 MHz LoRa antennas</td><td>433 MHz uFL Whip Antenna</td><td>2</td><td>₹50</td><td>₹100</td><td>Robocraze</td><td><a href="https://robocraze.com/products/433mhz-antenna-with-ufl-connector">robocraze.com/products/433mhz-a...</a></td><td>2026-12-03</td></tr><tr><td>Comms</td><td>IoT M2M SIM + 1-yr data/SMS plan</td><td>Sensorise QoSIM / Airtel-Jio M2M Annual Pack (~100MB/mo + SMS)</td><td>1</td><td>₹1,050</td><td>₹1,050</td><td>Sensorise (India)</td><td><a href="https://sensorise.net/">sensorise.net/</a></td><td>2026-12-03</td></tr><tr><td>Signals &amp; Barriers</td><td>Light-duty barrier actuators (both ends)</td><td>12V DC 100mm Stroke 1500N Linear Actuator (built-in limit switches)</td><td>2</td><td>₹2,748</td><td>₹5,496</td><td>QuartzComponents</td><td><a href="https://quartzcomponents.com/products/linear-actuator-stroke-length-12v-100mm-7mm-s">quartzcomponents.com/products/l...</a></td><td>2026-12-03</td></tr><tr><td>Signals &amp; Barriers</td><td>Opto-isolated relay boards (actuator H-bridge + strobe)</td><td>4-Channel 5V Relay Board</td><td>2</td><td>₹172</td><td>₹344</td><td>Robocraze</td><td><a href="https://robocraze.com/products/4-channel-5v-relay-board">robocraze.com/products/4-channe...</a></td><td>2026-12-03</td></tr><tr><td>Signals &amp; Barriers</td><td>Red strobe lights + hooter (both ends)</td><td>Promax 12V Red LED Strobe Warning Light w/ 103dB Hooter</td><td>2</td><td>₹499</td><td>₹998</td><td>Probots</td><td><a href="https://probots.co.in/promax-12v-red-strobe-warning-light-with-hooter-flashing-alarm.html">probots.co.in/promax-12v-red-st...</a></td><td>2026-12-03</td></tr><tr><td>Signals &amp; Barriers</td><td>Bridge caution/closed LED signboard</td><td>P10 Outdoor LED Dot Matrix Panel 32x16 HUB12 (320x160mm)</td><td>1</td><td>₹779</td><td>₹779</td><td>Hubtronics</td><td><a href="https://hubtronics.in/P10-green-outdoor">hubtronics.in/P10-green-outdoor</a></td><td>2026-12-03</td></tr><tr><td>Signals &amp; Barriers</td><td>Authorised manual barrier reset switch</td><td>PBS-11B 12mm Momentary Pushbutton Switch</td><td>1</td><td>₹19</td><td>₹19</td><td>Robocraze</td><td><a href="https://robocraze.com/products/red-pbs-11b-2pin-12mm-no-lock-push-button-momentary-switch-3a-250v">robocraze.com/products/red-pbs-...</a></td><td>2026-12-03</td></tr><tr><td>Power (Main)</td><td>Main node solar panel</td><td>20W 12V Polycrystalline Solar Panel (74x35 cm)</td><td>1</td><td>₹1,762</td><td>₹1,762</td><td>Robu.in</td><td><a href="https://robu.in/product/20w-12v-solar-panel-74-x-35-cm/">robu.in/product/20w-12v-solar-p...</a></td><td>2026-12-03</td></tr><tr><td>Power (Main)</td><td>Main node battery bank (120 Wh)</td><td>WATTNINE 12V 10Ah Lithium Pack w/ BMS (1-yr warranty)</td><td>1</td><td>₹2,547</td><td>₹2,547</td><td>QuartzComponents</td><td><a href="https://quartzcomponents.com/products/12v-10ah-rechargeable-lithium-battery-with-warranty-includes-bms-for-agricultural-industial-and-commercial-application">quartzcomponents.com/products/1...</a></td><td>2026-12-03</td></tr><tr><td>Power (Far-End)</td><td>Far-end node solar panel</td><td>Loom Solar 10 Wp 12V PV Module</td><td>1</td><td>₹999</td><td>₹999</td><td>Loom Solar</td><td><a href="https://www.loomsolar.com/products/loom-10-watt-12-v-solar-panel">www.loomsolar.com/products/loom...</a></td><td>2026-12-03</td></tr><tr><td>Power (Far-End)</td><td>Far-end node battery bank (60 Wh)</td><td>WATTNINE 12V 5Ah Lithium Pack w/ BMS (1-yr warranty)</td><td>1</td><td>₹1,535</td><td>₹1,535</td><td>QuartzComponents</td><td><a href="https://quartzcomponents.com/products/12v-5ah-li-ion-3c-battery-pack-with-1-year-warranty">quartzcomponents.com/products/1...</a></td><td>2026-12-03</td></tr><tr><td>Power (Both)</td><td>Solar charge controllers</td><td>10A 12V/24V Smart Solar Charge Controller w/ LCD</td><td>2</td><td>₹332</td><td>₹664</td><td>QuartzComponents</td><td><a href="https://quartzcomponents.com/products/10a-smart-solar-charge-controller-with-timer-and-usb-mobile-charger-socket">quartzcomponents.com/products/1...</a></td><td>2026-12-03</td></tr><tr><td>Power (Both)</td><td>12V-to-5V buck converters</td><td>LM2596 DC-DC Step-Down Buck Module w/ Display</td><td>2</td><td>₹126</td><td>₹252</td><td>Robocraze</td><td><a href="https://robocraze.com/products/lm2596-dc-dc-step-down-buck-module-with-display">robocraze.com/products/lm2596-d...</a></td><td>2026-12-03</td></tr><tr><td>Power (Both)</td><td>Inline fuse holders</td><td>5x20mm Panel/Inline Fuse Holder</td><td>2</td><td>₹14</td><td>₹28</td><td>QuartzComponents</td><td><a href="https://quartzcomponents.com/products/fuse-holder-5x20mm">quartzcomponents.com/products/f...</a></td><td>2026-12-03</td></tr><tr><td>Enclosures &amp; Wiring</td><td>Weatherproof controller enclosures</td><td>IP65 Waterproof ABS Junction Box 240x120x75mm</td><td>2</td><td>₹455</td><td>₹910</td><td>QuartzComponents</td><td><a href="https://quartzcomponents.com/products/ip65-waterproof-abs-plastic-junction-box-240x120x75-mm-with-mounting-holes">quartzcomponents.com/products/i...</a></td><td>2026-12-03</td></tr><tr><td>Enclosures &amp; Wiring</td><td>Waterproof cable glands</td><td>PG9 IP68 Nylon Cable Gland (DIA-15mm)</td><td>8</td><td>₹5</td><td>₹40</td><td>QuartzComponents</td><td><a href="https://quartzcomponents.com/products/pg9-cable-gland-connector-dia-15mm-plastic-nylon-gland-black">quartzcomponents.com/products/p...</a></td><td>2026-12-03</td></tr><tr><td>Enclosures &amp; Wiring</td><td>Battery &amp; signal wiring</td><td>12AWG Silicone Battery Wire (1m) + 5-color Hookup Pack</td><td>1</td><td>₹266</td><td>₹266</td><td>QuartzComponents/Robocraze</td><td><a href="https://quartzcomponents.com/products/12awg-silicone-wire-red-1-meter-high-quality-ultra-flexible-for-battery-packs">quartzcomponents.com/products/1...</a></td><td>2026-12-03</td></tr><tr><td>Fabrication &amp; Site</td><td>Under-deck sensor mount + barrier arms + mast</td><td>Local mild-steel bracketry &amp; 2x light PVC/Al arms (est.)</td><td>1</td><td>₹500</td><td>₹500</td><td>Local hardware (Dehradun/Rishikesh)</td><td>Local fabrication quote</td><td>2026-12-03</td></tr><tr><td>Installation</td><td>Field installation &amp; commissioning</td><td>1-day 2-technician bridge mounting &amp; test (est.)</td><td>1</td><td>₹800</td><td>₹800</td><td>Local technician</td><td>Field labour estimate</td><td>2026-12-03</td></tr><tr><td>Subtotal</td><td>Hardware + SIM + Fabrication + Installation</td><td>Sum of all 27 line items above</td><td>1</td><td>₹22,659</td><td>₹22,659</td><td>-</td><td>-</td><td>2026-12-03</td></tr><tr><td>Contingency</td><td>10% Engineering &amp; Price Contingency</td><td>10% buffer on subtotal</td><td>1</td><td>₹2,266</td><td>₹2,266</td><td>-</td><td>-</td><td>2026-12-03</td></tr><tr><td>TOTAL</td><td>Complete Installed System Cost (1-Yr Data)</td><td>Strictly under Rs 25000 cap</td><td>1</td><td>₹24,925</td><td>₹24,925</td><td>-</td><td>-</td><td>2026-12-03</td></tr></tbody></table>
+
+<div class="page-break"></div>
+<h2>8. Power Budget &amp; 5-Cloudy-Day Monsoon Sizing</h2>
+<p>Using NASA POWER daily GHI for 30.10°N, 78.29°E (2021–2024), worst 5-day rolling monsoon irradiance is <strong>1.64 kWh/m²/day</strong> (Jul–Aug mean 4.64, p10 2.83). System derating = <code>0.65</code>; 12V→5V buck efficiency = <code>0.88</code>; Lithium BMS usable DoD = <code>80%</code>.</p>
+<table><thead><tr><th>node</th><th>component</th><th>supply_V</th><th>active_mA</th><th>sleep_mA</th><th>normal_duty_pct</th><th>normal_Wh_day</th><th>close_duty_pct</th><th>close_Wh_day</th><th>notes</th></tr></thead><tbody><tr><td>Main Bridge Node</td><td>ESP32-WROOM-32 (Main MCU)</td><td>5.0</td><td>80.0</td><td>2.0</td><td>1.0</td><td>0.38</td><td>25.0</td><td>2.93</td><td>Deep sleep 2mA; 3s wake/5min normal; 25% active in L3</td></tr><tr><td>Main Bridge Node</td><td>JSN-SR04T + DS18B20 (power-gated)</td><td>5.0</td><td>32.0</td><td>0.0</td><td>0.5</td><td>0.02</td><td>8.333</td><td>0.36</td><td>MOSFET-gated; 0mA sleep; 1/min sampling in L3</td></tr><tr><td>Main Bridge Node</td><td>SIM A7670C 4G LTE Cat-1</td><td>5.0</td><td>160.0</td><td>3.0</td><td>1.333</td><td>0.69</td><td>15.0</td><td>3.62</td><td>15-min MQTT burst normal; frequent telemetry/SMS in L3</td></tr><tr><td>Main Bridge Node</td><td>SX1278 LoRa 433 MHz (Main)</td><td>3.3</td><td>120.0</td><td>1.5</td><td>0.1</td><td>0.15</td><td>2.0</td><td>0.35</td><td>Syncs state changes &amp; heartbeats to far-end node</td></tr><tr><td>Main Bridge Node</td><td>10A Solar Controller + V-divider</td><td>12.0</td><td>6.0</td><td>0.0</td><td>100.0</td><td>1.73</td><td>100.0</td><td>1.73</td><td>Continuous controller &amp; divider quiescent draw</td></tr><tr><td>Main Bridge Node</td><td>Promax 12V Red Strobe + Hooter (Main)</td><td>12.0</td><td>300.0</td><td>0.0</td><td>0.0</td><td>0.0</td><td>25.0</td><td>21.6</td><td>OFF normal; pulsed 25% duty (0.5s on / 1.5s off) in L3</td></tr><tr><td>Main Bridge Node</td><td>P10 Outdoor LED Signboard (32x16)</td><td>5.0</td><td>1200.0</td><td>0.0</td><td>0.0</td><td>0.0</td><td>20.0</td><td>32.73</td><td>OFF normal; flashing &#x27;CAUTION&#x27;/&#x27;CLOSED&#x27; banner in L2/L3</td></tr><tr><td>Main Bridge Node</td><td>12V Linear Actuator (Main barrier)</td><td>12.0</td><td>2500.0</td><td>0.0</td><td>0.0</td><td>0.0</td><td>0.035</td><td>0.25</td><td>30s total travel per close/open cycle</td></tr><tr><td>Far-End Bridge Node</td><td>ESP32 (Far-End MCU)</td><td>5.0</td><td>70.0</td><td>2.0</td><td>1.667</td><td>0.43</td><td>20.0</td><td>2.13</td><td>Wakes periodically on LoRa sync; active in L3</td></tr><tr><td>Far-End Bridge Node</td><td>SX1278 LoRa 433 MHz (Far-End)</td><td>3.3</td><td>12.0</td><td>1.5</td><td>5.0</td><td>0.18</td><td>10.0</td><td>0.23</td><td>Channel Activity Detection (CAD) polling</td></tr><tr><td>Far-End Bridge Node</td><td>10A Solar Controller (Far-End)</td><td>12.0</td><td>6.0</td><td>0.0</td><td>100.0</td><td>1.73</td><td>100.0</td><td>1.73</td><td>Continuous controller quiescent draw</td></tr><tr><td>Far-End Bridge Node</td><td>Promax 12V Red Strobe (Far-End)</td><td>12.0</td><td>300.0</td><td>0.0</td><td>0.0</td><td>0.0</td><td>25.0</td><td>21.6</td><td>OFF normal; pulsed 25% duty in L3</td></tr><tr><td>Far-End Bridge Node</td><td>12V Linear Actuator (Far-End barrier)</td><td>12.0</td><td>2500.0</td><td>0.0</td><td>0.0</td><td>0.0</td><td>0.035</td><td>0.25</td><td>30s total travel per close/open cycle</td></tr></tbody></table>
+<ul>
+  <li><strong>Main Bridge Node (20 W PV + 12 V 10 Ah / 120 Wh, 96 Wh usable):</strong> Normal load = <code>3.71 Wh/day</code> (incl. 25% margin; <code>18.56 Wh</code> over 5 days). Worst-case 24-h L3 closure (pulsed P10 sign + strobe + actuator) = <code>76.28 Wh/day</code>. Min SoC over 5 monsoon days incl. a 24-h L3 storm = <strong>52.6%</strong> (and <strong>24.1%</strong> even under zero sun for 5 days).</li>
+  <li><strong>Far-End Bridge Node (10 W PV + 12 V 5 Ah / 60 Wh, 48 Wh usable):</strong> Normal load = <code>2.92 Wh/day</code>; 24-h L3 storm = <code>31.13 Wh/day</code>. Min SoC = <strong>63.3%</strong>.</li>
+</ul>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase2_battery_autonomy.png" style="max-width:82%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 4: Simulated 5-cloudy-day monsoon battery State of Charge including a 24-hour Level 3 storm closure on Day 4.</figcaption></figure>
+
+<div class="page-break"></div>
+<h2>9. Alert Logic, Fault Handling &amp; Train-Only Tuning</h2>
+<p>All calculations run in <strong>integer millimetres and mm/h</strong> (<code>src/alert_logic.py</code> &amp; <code>wokwi/flood_logic.h</code>):</p>
+<pre>INPUT each 15-min sample (raw_bridge_mm, raw_upstream_mm, rain6_tenth_mm):
+  1. Bounds &amp; 2-Sample Spike Gate: reject &lt;0 or &gt;deck_bottom (6359 mm); hold single jumps &gt;600 mm for 1 step.
+  2. Stuck &amp; Silent Checks: SILENT if missing &gt;= 2 steps (30 min); STUCK if identical for 12 steps (3 h)
+     during active flow/upstream rise OR 32 steps (8 h) unconditionally.
+  3. Virtual Sensor Fallback (fitted on 2021-2023 train only): bridge_hat = 1.601 * u(t - 420m) + 0.032 m.
+     When STUCK or SILENT, substitute b_eff = bridge_hat + 0.200 m and raise separate device_fault alert.
+  4. Predictive Feature: pred_up = virtual_sensor(u(t - (420 - 180) min)) forecasts bridge 3 h ahead.
+  5. Escalate Immediately:
+     L1 (Watch):   rain6 &gt;= 10.0 mm OR urate1 &gt;= 150 mm/h OR rate1 &gt;= 200 mm/h OR b_eff &gt;= 1711 mm
+     L2 (Warning): b_eff &gt;= 2311 mm OR pred_up &gt;= 2061 mm OR (b_eff &gt;= 1811 &amp; rate1 &gt;= 300) OR (urate1 &gt;= 300 &amp; u &gt;= 1200)
+     L3 (Close):   b_eff &gt;= 3015 mm OR pred_up &gt;= 2715 mm OR (b_eff &gt;= 2665 &amp; rate1 &gt;= 300)
+                   OR (fault_fallback &amp; pred_up &gt;= 2565 mm)
+  6. Hysteresis Step-Down: decrement state by 1 ONLY after clear condition holds for 8 steps (2 continuous hours).</pre>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase4_tradeoff_curve.png" style="max-width:78%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 5: 240-point grid search strictly on 2021–2023 training split; frozen operating point selected at 1.00 FA/yr.</figcaption></figure>
+
+<div class="page-break"></div>
+<h2>10. Simulation Results, Honest Testing &amp; Sensitivity</h2>
+<h3>10.1 Table 1 — Danger-Level Crossings (Run B: Faulty Data, Full Logic)</h3>
+<table><thead><tr><th>event_id</th><th>period</th><th>crossing_time</th><th>peak_m</th><th>l1_time</th><th>l2_time</th><th>l3_time</th><th>l3_lead_min</th><th>target_met_60m</th><th>notes</th></tr></thead><tbody><tr><td>1</td><td>train</td><td>2021-01-20T00:15:00+00:00</td><td>4.003</td><td>2021-01-19T08:45:00+00:00</td><td>2021-01-19T11:45:00+00:00</td><td>2021-01-19T23:00:00+00:00</td><td>75.0</td><td>True</td><td>SPIKE_02</td></tr><tr><td>2</td><td>train</td><td>2021-11-01T12:00:00+00:00</td><td>3.223</td><td>2021-11-01T04:30:00+00:00</td><td>2021-11-01T04:30:00+00:00</td><td>2021-11-01T10:15:00+00:00</td><td>105.0</td><td>True</td><td>Clean window</td></tr><tr><td>3</td><td>train</td><td>2022-02-06T06:30:00+00:00</td><td>3.152</td><td>2022-02-05T19:30:00+00:00</td><td>2022-02-06T00:00:00+00:00</td><td>2022-02-06T03:00:00+00:00</td><td>210.0</td><td>True</td><td>Clean window</td></tr><tr><td>4</td><td>train</td><td>2022-02-20T11:30:00+00:00</td><td>4.859</td><td>2022-02-20T03:15:00+00:00</td><td>2022-02-20T06:45:00+00:00</td><td>2022-02-20T09:45:00+00:00</td><td>105.0</td><td>True</td><td>Clean window</td></tr><tr><td>5</td><td>train</td><td>2023-01-10T23:30:00+00:00</td><td>3.66</td><td>2023-01-10T15:30:00+00:00</td><td>2023-01-10T16:00:00+00:00</td><td>2023-01-10T20:45:00+00:00</td><td>165.0</td><td>True</td><td>Clean window</td></tr><tr><td>6</td><td>train</td><td>2023-10-06T16:00:00+00:00</td><td>3.291</td><td>2023-10-06T04:30:00+00:00</td><td>2023-10-06T04:30:00+00:00</td><td>2023-10-06T11:00:00+00:00</td><td>300.0</td><td>True</td><td>Clean window</td></tr><tr><td>7</td><td>train</td><td>2023-10-20T18:45:00+00:00</td><td>3.445</td><td>2023-10-20T08:00:00+00:00</td><td>2023-10-20T14:15:00+00:00</td><td>2023-10-20T18:00:00+00:00</td><td>45.0</td><td>False</td><td>Lead &lt; 60m</td></tr><tr><td>8</td><td>train</td><td>2023-11-14T02:30:00+00:00</td><td>3.544</td><td>2023-11-13T14:00:00+00:00</td><td>2023-11-13T20:30:00+00:00</td><td>2023-11-13T23:30:00+00:00</td><td>180.0</td><td>True</td><td>Clean window</td></tr><tr><td>9</td><td>train</td><td>2023-12-10T00:15:00+00:00</td><td>3.719</td><td>2023-12-09T14:15:00+00:00</td><td>2023-12-09T20:15:00+00:00</td><td>2023-12-09T22:15:00+00:00</td><td>120.0</td><td>True</td><td>Clean window</td></tr><tr><td>10</td><td>train</td><td>2023-12-27T20:15:00+00:00</td><td>3.504</td><td>2023-12-27T09:30:00+00:00</td><td>2023-12-27T13:15:00+00:00</td><td>2023-12-27T18:15:00+00:00</td><td>120.0</td><td>True</td><td>Clean window</td></tr><tr><td>11</td><td>test</td><td>2024-01-02T10:45:00+00:00</td><td>3.159</td><td>2023-12-27T09:30:00+00:00</td><td>2024-01-01T02:00:00+00:00</td><td>2024-01-02T09:30:00+00:00</td><td>75.0</td><td>True</td><td>Clean window</td></tr><tr><td>12</td><td>test</td><td>2024-01-22T02:45:00+00:00</td><td>3.531</td><td>2024-01-21T13:45:00+00:00</td><td>2024-01-21T19:45:00+00:00</td><td>2024-01-21T23:00:00+00:00</td><td>225.0</td><td>True</td><td>Clean window</td></tr><tr><td>13</td><td>test</td><td>2024-01-24T01:15:00+00:00</td><td>3.581</td><td>2024-01-23T17:15:00+00:00</td><td>2024-01-23T21:15:00+00:00</td><td>2024-01-23T22:00:00+00:00</td><td>195.0</td><td>True</td><td>Clean window</td></tr><tr><td>14</td><td>test</td><td>2024-11-24T04:00:00+00:00</td><td>3.345</td><td>2024-11-23T11:15:00+00:00</td><td>2024-11-23T19:15:00+00:00</td><td>2024-11-24T00:00:00+00:00</td><td>240.0</td><td>True</td><td>Clean window</td></tr><tr><td>15</td><td>test</td><td>2025-01-01T04:00:00+00:00</td><td>4.26</td><td>2024-12-31T19:15:00+00:00</td><td>2024-12-31T23:30:00+00:00</td><td>2025-01-01T00:15:00+00:00</td><td>225.0</td><td>True</td><td>GAP_FLOOD_TEST</td></tr><tr><td>16</td><td>test</td><td>2025-09-21T04:45:00+00:00</td><td>3.502</td><td>2025-09-20T10:15:00+00:00</td><td>2025-09-20T18:15:00+00:00</td><td>2025-09-21T01:45:00+00:00</td><td>180.0</td><td>True</td><td>Clean window</td></tr></tbody></table>
+<p><strong>Honest Assessment of Event 7 (45 min lead &lt; 60 min target):</strong> On 2023-10-20 (Storm Babet), heavy rainfall localized below Addingham caused Collingham to rise steadily at <code>0.15–0.25 m/h</code> (below the <code>0.30 m/h</code> rate trigger) while upstream Addingham peaked at only <code>1.656 m</code>, so L3 fired when bridge stage reached <code>3.025 m</code> (45 min before crossing <code>3.115 m</code>). All <strong>6 of 6 unseen test events (2024–2025)</strong> met the ≥ 60-min target (median <strong>210 min</strong>), including Event 15 during a 6-h blind gap.</p>
+
+<h3>10.2 Table 2 — False Alarms Across Runs A–D</h3>
+<table><thead><tr><th>run</th><th>level</th><th>episodes_total</th><th>train_false_strict</th><th>test_false_strict</th><th>total_false_strict</th><th>per_year_strict</th><th>train_per_year_strict</th><th>test_per_year_strict</th><th>total_false_lenient</th><th>per_year_lenient</th></tr></thead><tbody><tr><td>A_clean_full</td><td>L1</td><td>616</td><td>274</td><td>182</td><td>456</td><td>91.21</td><td>91.4</td><td>90.94</td><td>395</td><td>79.01</td></tr><tr><td>A_clean_full</td><td>L2</td><td>111</td><td>19</td><td>21</td><td>40</td><td>8.0</td><td>6.34</td><td>10.49</td><td>8</td><td>1.6</td></tr><tr><td>A_clean_full</td><td>L3</td><td>21</td><td>3</td><td>2</td><td>5</td><td>1.0</td><td>1.0</td><td>1.0</td><td>0</td><td>0.0</td></tr><tr><td>B_faulty_full</td><td>L1</td><td>617</td><td>274</td><td>183</td><td>457</td><td>91.41</td><td>91.4</td><td>91.44</td><td>396</td><td>79.21</td></tr><tr><td>B_faulty_full</td><td>L2</td><td>111</td><td>19</td><td>21</td><td>40</td><td>8.0</td><td>6.34</td><td>10.49</td><td>8</td><td>1.6</td></tr><tr><td>B_faulty_full</td><td>L3</td><td>21</td><td>3</td><td>2</td><td>5</td><td>1.0</td><td>1.0</td><td>1.0</td><td>0</td><td>0.0</td></tr><tr><td>C_faulty_local</td><td>L1</td><td>206</td><td>46</td><td>40</td><td>86</td><td>17.2</td><td>15.34</td><td>19.99</td><td>54</td><td>10.8</td></tr><tr><td>C_faulty_local</td><td>L2</td><td>71</td><td>8</td><td>8</td><td>16</td><td>3.2</td><td>2.67</td><td>4.0</td><td>2</td><td>0.4</td></tr><tr><td>C_faulty_local</td><td>L3</td><td>20</td><td>3</td><td>1</td><td>4</td><td>0.8</td><td>1.0</td><td>0.5</td><td>0</td><td>0.0</td></tr><tr><td>D_stress_full</td><td>L1</td><td>616</td><td>274</td><td>182</td><td>456</td><td>91.21</td><td>91.4</td><td>90.94</td><td>395</td><td>79.01</td></tr><tr><td>D_stress_full</td><td>L2</td><td>111</td><td>19</td><td>21</td><td>40</td><td>8.0</td><td>6.34</td><td>10.49</td><td>8</td><td>1.6</td></tr><tr><td>D_stress_full</td><td>L3</td><td>21</td><td>3</td><td>2</td><td>5</td><td>1.0</td><td>1.0</td><td>1.0</td><td>0</td><td>0.0</td></tr></tbody></table>
+
+<h3>10.3 Table 3 — Fault Injection &amp; Stress-Test Handling</h3>
+<table><thead><tr><th>fault</th><th>injected</th><th>detected</th><th>time_to_detect</th><th>effect_on_alerts</th></tr></thead><tbody><tr><td>Debris spikes (25 single-reading)</td><td>25 spikes (1.0-4.0m, incl. 0m &amp; 6.359m)</td><td>25/25</td><td>0 min (immediate at sample)</td><td>0 false L3 caused by spikes; 1-step hold rejected excursions</td></tr><tr><td>Stuck sensor 12 h (quiet period)</td><td>48 samples @ 0.667 m (2024-06-15 06:00)</td><td>Yes</td><td>450 min</td><td>Switched to virtual sensor; max alert state=1 (no false flood alert)</td></tr><tr><td>Data gap 6 h (Event 15 rising limb)</td><td>24 NaN samples (2024-12-31 22:45..04:30)</td><td>Yes</td><td>15 min</td><td>Virtual sensor maintained prediction; L3 fired at 2025-01-01 00:15</td></tr><tr><td>Stress: Stuck 12 h (Event 12 rising limb)</td><td>48 samples @ 2.441 m (2024-01-21 22:45)</td><td>Yes</td><td>150 min</td><td>Fast 3h high-flow stuck check triggered virtual sensor; L3 fired at 2024-01-21 23:00</td></tr></tbody></table>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase4_main_record.png" style="max-width:96%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 6: Full 5-year Collingham bridge stage with L1/L2/L3 episode starts and train/test split.</figcaption></figure>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase4_event_zooms.png" style="max-width:96%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 7: Event zoom windows (±18 h) across key train and all 6 unseen test flood crossings.</figcaption></figure>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase4_fault_demo.png" style="max-width:96%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 8: Fault resilience — debris spike rejection, 12-h rising-limb stuck stress test, and Event 15 6-h blind gap.</figcaption></figure>
+
+<h3>10.4 Run E — Sensitivity Sweeps</h3>
+<table><thead><tr><th>sweep</th><th>setting</th><th>events_met_60m</th><th>median_lead_min</th><th>min_lead_min</th><th>false_l3_total</th><th>false_l3_per_yr</th></tr></thead><tbody><tr><td>margin3_up_mm</td><td>250 mm</td><td>14/16</td><td>127.5</td><td>45.0</td><td>4</td><td>0.8</td></tr><tr><td>margin3_up_mm</td><td>350 mm</td><td>15/16</td><td>150.0</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>margin3_up_mm</td><td>400 mm</td><td>15/16</td><td>172.5</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>margin3_up_mm</td><td>450 mm</td><td>15/16</td><td>195.0</td><td>45.0</td><td>7</td><td>1.4</td></tr><tr><td>margin3_up_mm</td><td>550 mm</td><td>15/16</td><td>210.0</td><td>45.0</td><td>12</td><td>2.4</td></tr><tr><td>margin3_up_mm</td><td>650 mm</td><td>15/16</td><td>232.5</td><td>45.0</td><td>20</td><td>4.0</td></tr><tr><td>lag_error_min</td><td>-60 min</td><td>15/16</td><td>232.5</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>lag_error_min</td><td>-30 min</td><td>15/16</td><td>202.5</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>lag_error_min</td><td>+0 min</td><td>15/16</td><td>172.5</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>lag_error_min</td><td>+30 min</td><td>15/16</td><td>142.5</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>lag_error_min</td><td>+60 min</td><td>15/16</td><td>120.0</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>sensor_noise_mm</td><td>sigma=0 mm</td><td>15/16</td><td>172.5</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>sensor_noise_mm</td><td>sigma=15 mm</td><td>15/16</td><td>172.5</td><td>45.0</td><td>5</td><td>1.0</td></tr><tr><td>sensor_noise_mm</td><td>sigma=30 mm</td><td>15/16</td><td>180.0</td><td>45.0</td><td>9</td><td>1.8</td></tr><tr><td>sensor_noise_mm</td><td>sigma=50 mm</td><td>16/16</td><td>180.0</td><td>75.0</td><td>10</td><td>2.0</td></tr></tbody></table>
+
+<div class="page-break"></div>
+<h2>11. Failure Mode &amp; Effect Design</h2>
+<table>
+  <thead><tr><th>Failure Scenario</th><th>Detection Mechanism</th><th>System Response</th><th>How Staff Find Out</th><th>Field Action</th></tr></thead>
+  <tbody>
+    <tr><td><strong>4G Signal Lost at Bridge</strong></td><td>2 missed 15-min heartbeats at server</td><td>Bridge ESP32 continues autonomous local logic (<strong>Variant D</strong>); barriers do not rely on network; tries SMS fallback for L2/L3; buffers logs locally</td><td>Server raises <code>NODE_OFFLINE</code> alert to site engineer</td><td>Check mast antenna &amp; carrier RSSI; precautionary patrol if heavy rain forecast</td></tr>
+    <tr><td><strong>Battery Low / Monsoon Starvation</strong></td><td>25 V divider at Warning (&lt;11.6 V) and Critical (&lt;11.1 V)</td><td>Warning: reduce 4G cadence to hourly. Critical: disable P10 sign, keep ultrasonic + actuator logic alive, send final alert</td><td>Low-battery telemetry/SMS to site engineer before cutoff</td><td>Swap/recharge 12 V pack; clean PV panel &amp; inspect MPPT/PWM wiring</td></tr>
+    <tr><td><strong>Sensor Hit by Debris / Fouled</strong></td><td>2-sample spike gate; 3-h/8-h stuck cross-check; 30-min silent timeout</td><td>Reject single spikes; on STUCK/SILENT switch to upstream virtual sensor (<code>+0.20 m</code> conservative margin)</td><td>Separate <code>DEVICE_FAULT</code> alert (<code>SPIKE/STUCK/SILENT</code>) to engineer</td><td>Inspect under-deck bracket &amp; transducer face after flood recedes</td></tr>
+    <tr><td><strong>Cloud Server Down</strong></td><td>No MQTT PUBACK / heartbeat ack</td><td>Local edge state machine continues driving P10 sign, strobes &amp; both barriers; SMS bypass alerts</td><td>Direct SMS from bridge A7670C modem to patrol/engineer</td><td>Restart cloud MQTT/worker service</td></tr>
+    <tr><td><strong>Upstream Gauge Offline</strong></td><td>Upstream timeout &gt; 45 min at server</td><td>Revert gracefully to local-only rules (<code>b_eff</code> + <code>rate1</code>); disables stale virtual prediction</td><td>Server flags <code>UPSTREAM_OFFLINE</code> to engineer</td><td>Restore upstream gauge power/comms</td></tr>
+    <tr><td><strong>Barrier Actuator Fails</strong></td><td>Built-in limit switch / current-sense timeout</td><td>Red strobes, 103 dB hooters &amp; P10 <code>CLOSED</code> sign stay active; far-end LoRa arm still closes</td><td><code>BARRIER_FAULT</code> alert to highway patrol + engineer</td><td>Highway patrol deploys physical cones/manual closure at affected end</td></tr>
+  </tbody>
+</table>
+
+<h2>12. Variants &amp; Wokwi ESP32 Parity Verification</h2>
+<ul>
+  <li><strong>Variant D (Offline Barrier Autonomy):</strong> Implemented in both Python (Run C, <code>C_faulty_local</code>) and ESP32 firmware (<code>final_state = max(local_state, remote_state)</code> with physical <code>NET DOWN</code> switch). Quantifies the upstream gauge value: full logic meets 60 min on <strong>15/16 events (172.5 min median)</strong> vs <strong>11/16 events (105 min median)</strong> local-only.</li>
+  <li><strong>Wokwi ESP32 Parity Check:</strong> <code>wokwi/flood_logic.h</code> compiled and executed across 660 real replayed samples (Events 12–13, 12-h stuck, Event 15 6-h gap, and spikes) achieved <strong>660/660 (100.00%) exact match</strong> on alert state, health flag, and millimetre effective stage.</li>
+  <li><strong>Other Brief Variants (Design Options):</strong> <em>Variant A (no mobile signal, village 4 km away):</em> add 865–867 MHz LoRa relay (~14 dBm, path loss ~103 dB over 4 km LoS, &gt;25 dB fade margin with <code>SX1276</code> + solar gateway at village). <em>Variant B (₹15,000 budget):</em> drop P10 sign &amp; one actuator to single-end gate + reflective signage + SMS-only comms (saves ~₹6,500, increases single-end bypass risk). <em>Variant C (Pier Tilt):</em> add IP67 MEMS inclinometer on pier cap with thermal-cycle baseline subtraction.</li>
+</ul>
+<figure style="text-align:center;margin:10px 0 14px 0;"><img src="file:///E:/Rodic_IOT_Ass/results/phase4_lead_time_bars.png" style="max-width:80%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/><figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">Figure 9: L3 lead time comparison — Full Cloud+Upstream logic vs Variant D Local-Only fallback.</figcaption></figure>
+
+<h2>13. Maintenance Schedule &amp; Yearly Running Cost</h2>
+<table><thead><tr><th>Category</th><th>Item</th><th>Frequency</th><th>Annual Cost (INR)</th><th>Notes</th></tr></thead><tbody><tr><td>Connectivity</td><td>M2M 4G SIM Data + SMS Renewal</td><td>Annual</td><td>1050</td><td>Sensorise / Airtel-Jio M2M (~12 MB/yr actual usage + emergency SMS)</td></tr><tr><td>Power</td><td>Battery Bank Replacement (amortized)</td><td>Every 2.5 years</td><td>1633</td><td>(Rs 2547 + Rs 1535) / 2.5 yr expected field life in outdoor enclosure</td></tr><tr><td>Sensing</td><td>Ultrasonic Probe Replacement (amortized)</td><td>Every 2 years</td><td>173</td><td>Rs 345 / 2 yr (condensation/corrosion preventative swap)</td></tr><tr><td>Maintenance</td><td>Pre-monsoon Inspection &amp; Panel Cleaning</td><td>Annual (May)</td><td>800</td><td>Clean solar panels + ultrasonic face + test actuators + verify seals</td></tr><tr><td>Maintenance</td><td>Post-flood Inspection (approx. 3-4 events/yr)</td><td>Per major flood</td><td>1200</td><td>3 visits x Rs 400 local patrol/tech visual check of mount &amp; barriers</td></tr><tr><td>Spares</td><td>Fuses + Cable Glands + Relay Spare Pool</td><td>Annual allowance</td><td>300</td><td>Field consumables</td></tr><tr><td>TOTAL ANNUAL RUNNING COST</td><td>All recurring opex + amortized spares</td><td>-</td><td>5156</td><td>Approx. Rs 430/month total lifecycle operating cost</td></tr></tbody></table>
+<ul>
+  <li><strong>Monthly:</strong> Remote health audit (battery voltage curve, cellular RSSI, median low-flow baseline).</li>
+  <li><strong>Pre-Monsoon (May):</strong> Clean PV panels and ultrasonic face, lubricate actuator clevises, replace silica desiccant, test L1→L2→L3 barrier cycle.</li>
+  <li><strong>Post-Flood:</strong> Inspect under-deck mount for snag damage, verify mounting datum, test manual authorised reset pushbutton.</li>
+</ul>
+
+<h2>14. Limitations &amp; Next Steps</h2>
+<ul>
+  <li><strong>Lower-Catchment Storms:</strong> Rain concentrated below the upstream gauge limits upstream predictive lead (observed in Event 7: 45 min lead). Adding a low-cost bridge tipping-bucket gauge in Phase 2 can improve L1/L2 local storm readiness.</li>
+  <li><strong>Ultrasonic Low-Flow Floor &amp; Spray:</strong> Below <code>1.86 m</code> stage, echo loss is treated as safe low flow; heavy wind-driven spray requires field calibration of the 7-ping median filter during the first monsoon.</li>
+  <li><strong>Next Steps:</strong> Field-survey cellular RSRP on the specific bridge deck, fabricate under-deck bracketry, burn in Wokwi-verified firmware with TLS MQTT credentials on A7670C, and run a 30-day dry-run before barrier commissioning.</li>
+</ul>
+
+<div class="page-break"></div>
+<h2>15. Appendix — Locked Config, Assumptions &amp; Repository Layout</h2>
+<h3>Appendix A: Locked <code>config.yaml</code></h3>
+<pre>seed: 42
+data:
+  source: uk_ea
+  start_date: &#x27;2021-01-01&#x27;
+  end_date: &#x27;2025-12-31&#x27;
+  freq_minutes: 15
+  split_date: &#x27;2024-01-01&#x27;
+stations:
+  river_name: River Wharfe
+  bridge:
+    station_id: a0f7197c-79e8-4a9e-9242-5e97fc7ef471
+    measure_id: a0f7197c-79e8-4a9e-9242-5e97fc7ef471-level-i-900-m-qualified
+    name: Collingham
+    lat: 53.911718
+    lon: -1.418511
+    wiski_id: F1707
+  upstream:
+    station_id: f5b37267-c78d-4e3e-9fca-0a380d46ffc8
+    measure_id: f5b37267-c78d-4e3e-9fca-0a380d46ffc8-level-i-900-m-qualified
+    name: Addingham
+    lat: 53.939703
+    lon: -1.862157
+    catchment_area_km2: 427.0
+  distance_km: 29.21
+  measured_lag_minutes: 420
+site_levels:
+  median_m: 0.658
+  warning_level_m: 2.311
+  danger_level_m: 3.115
+  hfl_m: 4.859
+  deck_bottom_m: 6.359
+  event_merge_gap_hours: 24
+fault_injection:
+  num_spikes: 25
+  spike_offset_min_m: 1.0
+  spike_offset_max_m: 4.0
+  stuck_hours: 12
+  gap_hours: 6
+alert_logic:
+  hysteresis_clear_hours: 2
+  false_alarm_horizon_hours: 12
+  params:
+    pred_horizon_steps: 12
+    margin3_up_mm: 400
+    m3_rate_mm: 450
+    rr3_mm_h: 300
+    m3_direct_mm: 100
+    margin3_fault_mm: 550
+    vs_slope_milli: 1601
+    vs_intercept_mm: 32
+    vs_fault_margin_mm: 200
+    max_step_mm: 600
+    silent_samples: 2
+    stuck_fast_samples: 12
+    stuck_abs_samples: 32
+    stuck_up_chg_mm: 100
+    stuck_high_stage_mm: 900
+    rain_6h_l1_tenth_mm: 100
+    urate1_l1_mm_h: 150
+    rate1_l1_mm_h: 200
+    m1_warn_margin_mm: 600
+    m2_up_margin_mm: 250
+    m2_rate_margin_mm: 500
+    rr2_mm_h: 300
+    ur2_mm_h: 300
+    u_warn_mm: 1200
+    clear_margin3_mm: 300
+    clear_margin2_mm: 300
+    clear_margin1_mm: 500
+    clear_max_rate_mm_h: 100
+</pre>
+<h3>Appendix B: Assumptions (<code>ASSUMPTIONS.md</code>)</h3>
+<pre># Project Assumptions (Case 1: Highway Bridge Flood Early-Warning System)
+
+All design and simulation assumptions are logged here from day one and kept synchronized with `config.yaml`.
+
+## Site &amp; Hydrological Assumptions
+- The selected downstream public gauge represents the highway bridge cross-section; its water levels are used directly as the bridge water level.
+- The physical ultrasonic sensor (`JSN-SR04T`, 0.25–4.50 m range) measures air-gap distance downward to the water surface from `deck_bottom = 6.359 m`. Below `1.86 m` stage (`air gap &gt; 4.50 m`), no-echo readings are classified as valid low water (`LOW_WATER_BELOW_RANGE`), distinct from electrical timeout/disconnect (`SILENT`).
+- For solar sizing, a representative high-monsoon Indian Himalayan foothill highway site (Rishikesh/Dehradun region, `30.10°N, 78.29°E`) is used, with worst-case 5-day monsoon rolling irradiance (`1.64 kWh/m²/day`) verified via the NASA POWER daily archive (2021–2024).
+- Danger level (`99.5th percentile`), warning level (`98th percentile`), HFL (`max`), and bridge deck bottom (`HFL + 1.5 m`) are computed over valid samples of the full downloaded record as specified by the assignment brief, then locked in `config.yaml`.
+- Alert-logic thresholds and virtual-sensor parameters are tuned **strictly on the earlier chronological training split** and frozen before evaluating on the unseen test split.
+- Distinct flood events are separated by at least 24 hours below danger level.
+
+## Evaluation Definitions
+- **Danger crossing:** First sample of a flood event where the clean (ground-truth) bridge level &gt;= `danger_level`.
+- **Lead time:** `crossing_time - start_of_L3_episode_active_at_or_before_crossing` (minutes). If L3 fires after crossing, lead time is negative (counted as a miss).
+- **False L3 alarm (strict):** A Level 3 episode where no clean danger crossing occurs within 12 hours after the L3 episode starts.
+- **Device-fault alerts** (spike, stuck, silent) are tracked and reported separately from flood false alarms.
+
+## Architecture &amp; Hardware Assumptions
+- Hybrid edge + cloud architecture: upstream gauge posts to the cloud server; bridge ESP32 runs local fallback logic (`final_state = max(local_state, remote_state)`) so lights and barriers operate even when network or server is down (Variant D).
+- Barrier at each bridge end is a light-duty gate/arm driven by a 12 V linear actuator (full industrial highway boom barriers exceed the ₹25,000 budget).
+- In Wokwi simulation, the 4G cellular link is modelled via Wi-Fi + MQTT, and the HC-SR04 part acts as a stand-in for a waterproof ultrasonic transducer (e.g., JSN-SR04T).
+</pre>
+
+</body>
+</html>

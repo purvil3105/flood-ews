@@ -1,0 +1,13 @@
+run,level,episodes_total,train_false_strict,test_false_strict,total_false_strict,per_year_strict,train_per_year_strict,test_per_year_strict,total_false_lenient,per_year_lenient
+A_clean_full,L1,616,274,182,456,91.21,91.4,90.94,395,79.01
+A_clean_full,L2,111,19,21,40,8.0,6.34,10.49,8,1.6
+A_clean_full,L3,21,3,2,5,1.0,1.0,1.0,0,0.0
+B_faulty_full,L1,617,274,183,457,91.41,91.4,91.44,396,79.21
+B_faulty_full,L2,111,19,21,40,8.0,6.34,10.49,8,1.6
+B_faulty_full,L3,21,3,2,5,1.0,1.0,1.0,0,0.0
+C_faulty_local,L1,206,46,40,86,17.2,15.34,19.99,54,10.8
+C_faulty_local,L2,71,8,8,16,3.2,2.67,4.0,2,0.4
+C_faulty_local,L3,20,3,1,4,0.8,1.0,0.5,0,0.0
+D_stress_full,L1,616,274,182,456,91.21,91.4,90.94,395,79.01
+D_stress_full,L2,111,19,21,40,8.0,6.34,10.49,8,1.6
+D_stress_full,L3,21,3,2,5,1.0,1.0,1.0,0,0.0

@@ -1,0 +1,8 @@
+Category,Item,Frequency,Annual Cost (INR),Notes
+Connectivity,M2M 4G SIM Data + SMS Renewal,Annual,1050,Sensorise / Airtel-Jio M2M (~12 MB/yr actual usage + emergency SMS)
+Power,Battery Bank Replacement (amortized),Every 2.5 years,1633,(Rs 2547 + Rs 1535) / 2.5 yr expected field life in outdoor enclosure
+Sensing,Ultrasonic Probe Replacement (amortized),Every 2 years,173,Rs 345 / 2 yr (condensation/corrosion preventative swap)
+Maintenance,Pre-monsoon Inspection & Panel Cleaning,Annual (May),800,Clean solar panels + ultrasonic face + test actuators + verify seals
+Maintenance,Post-flood Inspection (approx. 3-4 events/yr),Per major flood,1200,3 visits x Rs 400 local patrol/tech visual check of mount & barriers
+Spares,Fuses + Cable Glands + Relay Spare Pool,Annual allowance,300,Field consumables
+TOTAL ANNUAL RUNNING COST,All recurring opex + amortized spares,-,5156,Approx. Rs 430/month total lifecycle operating cost

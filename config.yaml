@@ -1,0 +1,70 @@
+seed: 42
+data:
+  source: uk_ea
+  start_date: '2021-01-01'
+  end_date: '2025-12-31'
+  freq_minutes: 15
+  split_date: '2024-01-01'
+stations:
+  river_name: River Wharfe
+  bridge:
+    station_id: a0f7197c-79e8-4a9e-9242-5e97fc7ef471
+    measure_id: a0f7197c-79e8-4a9e-9242-5e97fc7ef471-level-i-900-m-qualified
+    name: Collingham
+    lat: 53.911718
+    lon: -1.418511
+    wiski_id: F1707
+  upstream:
+    station_id: f5b37267-c78d-4e3e-9fca-0a380d46ffc8
+    measure_id: f5b37267-c78d-4e3e-9fca-0a380d46ffc8-level-i-900-m-qualified
+    name: Addingham
+    lat: 53.939703
+    lon: -1.862157
+    catchment_area_km2: 427.0
+  distance_km: 29.21
+  measured_lag_minutes: 420
+site_levels:
+  median_m: 0.658
+  warning_level_m: 2.311
+  danger_level_m: 3.115
+  hfl_m: 4.859
+  deck_bottom_m: 6.359
+  event_merge_gap_hours: 24
+fault_injection:
+  num_spikes: 25
+  spike_offset_min_m: 1.0
+  spike_offset_max_m: 4.0
+  stuck_hours: 12
+  gap_hours: 6
+alert_logic:
+  hysteresis_clear_hours: 2
+  false_alarm_horizon_hours: 12
+  params:
+    pred_horizon_steps: 12
+    margin3_up_mm: 400
+    m3_rate_mm: 450
+    rr3_mm_h: 300
+    m3_direct_mm: 100
+    margin3_fault_mm: 550
+    vs_slope_milli: 1601
+    vs_intercept_mm: 32
+    vs_fault_margin_mm: 200
+    max_step_mm: 600
+    silent_samples: 2
+    stuck_fast_samples: 12
+    stuck_abs_samples: 32
+    stuck_up_chg_mm: 100
+    stuck_high_stage_mm: 900
+    rain_6h_l1_tenth_mm: 100
+    urate1_l1_mm_h: 150
+    rate1_l1_mm_h: 200
+    m1_warn_margin_mm: 600
+    m2_up_margin_mm: 250
+    m2_rate_margin_mm: 500
+    rr2_mm_h: 300
+    ur2_mm_h: 300
+    u_warn_mm: 1200
+    clear_margin3_mm: 300
+    clear_margin2_mm: 300
+    clear_margin1_mm: 500
+    clear_max_rate_mm_h: 100

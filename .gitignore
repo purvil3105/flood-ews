@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+data/raw/
+data/processed/wharfe_faulty_15min.csv
+data/processed/sim_*.csv
+wokwi/parity_runner.exe
+wokwi/parity_runner.cpp
+.DS_Store
+Thumbs.db
