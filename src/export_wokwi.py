@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from alert_logic import AlertConfig, AlertState, step_alert_logic
+from evaluate import rain6_tenth_mm, sensor_codes
 from utils import PROJECT_ROOT, load_config
 
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
@@ -21,21 +22,30 @@ RESULTS_DIR = PROJECT_ROOT / "results"
 WOKWI_DIR = PROJECT_ROOT / "wokwi"
 
 
+def cfg_quiet_start(cfg) -> str:
+    f = pd.read_csv(RESULTS_DIR / "faults.csv")
+    return str(f.loc[f["fault_id"] == "STUCK_QUIET_TEST", "start_time"].iloc[0])
+
+
 def main() -> None:
     cfg = load_config()
     acfg = AlertConfig.from_dict(cfg, mode="full")
+    sensor_face_mm = int(round(float(cfg["sensor"]["face_level_m"]) * 1000))
+    sensor_range_mm = int(round(float(cfg["sensor"]["max_range_m"]) * 1000))
 
     df = pd.read_csv(
         PROCESSED_DIR / "wharfe_faulty_15min.csv",
         parse_dates=["timestamp_utc"],
         index_col="timestamp_utc",
     )
-    df["rain_6h_mm"] = df["bridge_precip_mm_h"].fillna(0.0).rolling(24, min_periods=1).sum() / 4.0
+    df["rain6"] = rain6_tenth_mm(df)
+    df["b_code"] = sensor_codes(df["bridge_faulty_m"].to_numpy(dtype=float), acfg.sensor_floor_mm)
+    stuck = df.loc[pd.Timestamp(cfg_quiet_start(cfg)) - pd.Timedelta(hours=6):].index[0]
 
     # Four representative windows covering double flood, 12-h stuck, 6-h flood gap, and debris spikes
     windows = [
         ("2024-01-21T00:00:00Z", "2024-01-24T18:00:00Z", "Events 12-13 (Double flood + hysteresis)"),
-        ("2024-06-15T00:00:00Z", "2024-06-16T00:00:00Z", "Quiet 12-h stuck fault"),
+        (str(stuck), str(stuck + pd.Timedelta(hours=24)), "Quiet 12-h stuck fault"),
         ("2024-12-31T06:00:00Z", "2025-01-01T18:00:00Z", "Event 15 (6-h flood-limb gap)"),
         ("2025-12-18T10:00:00Z", "2025-12-19T00:00:00Z", "SPIKE_24 & SPIKE_25 debris spikes"),
     ]
@@ -50,9 +60,9 @@ def main() -> None:
         sl = df.loc[w_start:w_end]
         print(f"Exporting window '{desc}': {len(sl)} samples ({w_start} .. {w_end})")
         for k, (ts, row) in enumerate(sl.iterrows()):
-            rb = -1 if pd.isna(row["bridge_faulty_m"]) else int(round(float(row["bridge_faulty_m"]) * 1000))
+            rb = int(row["b_code"])
             ru = -1 if pd.isna(row["upstream_m"]) else int(round(float(row["upstream_m"]) * 1000))
-            r6 = int(round(float(row["rain_6h_mm"]) * 10))
+            r6 = int(row["rain6"])
             bridge_arr.append(rb)
             upstream_arr.append(ru)
             rain_arr.append(r6)
@@ -76,6 +86,7 @@ def main() -> None:
                 "rain6_tenth_mm": rain_arr[i],
                 "state": out.state,
                 "health": out.health,
+                "up_down": int(out.up_health == "DOWN"),
                 "b_eff_mm": out.b_eff_mm,
             }
         )
@@ -92,6 +103,9 @@ def main() -> None:
 #define CFG_WARNING_LEVEL_MM      {acfg.warning_level_mm}
 #define CFG_DANGER_LEVEL_MM       {acfg.danger_level_mm}
 #define CFG_DECK_BOTTOM_MM        {acfg.deck_bottom_mm}
+#define CFG_SENSOR_FLOOR_MM       {acfg.sensor_floor_mm}
+#define CFG_SENSOR_FACE_MM        {sensor_face_mm}
+#define CFG_SENSOR_MAX_RANGE_MM   {sensor_range_mm}
 
 #define CFG_LAG_STEPS             {acfg.lag_steps}
 #define CFG_PRED_HORIZON_STEPS    {acfg.pred_horizon_steps}
@@ -102,10 +116,13 @@ def main() -> None:
 #define CFG_STUCK_FAST_SAMPLES    {acfg.stuck_fast_samples}
 #define CFG_STUCK_ABS_SAMPLES     {acfg.stuck_abs_samples}
 #define CFG_STUCK_UP_CHG_MM       {acfg.stuck_up_chg_mm}
-#define CFG_STUCK_HIGH_STAGE_MM   {acfg.stuck_high_stage_mm}
+#define CFG_UP_SILENT_SAMPLES     {acfg.up_silent_samples}
+#define CFG_UP_MAX_MM             {acfg.up_max_mm}
 
-#define CFG_VS_SLOPE_MILLI        {acfg.vs_slope_milli}
-#define CFG_VS_INTERCEPT_MM       {acfg.vs_intercept_mm}
+// Virtual sensor: piecewise-linear median transfer bridge = f(upstream(t - lag)), train-only fit
+#define CFG_VS_N                  {len(acfg.vs_u_mm)}
+#define CFG_VS_U_MM               {{{", ".join(str(v) for v in acfg.vs_u_mm)}}}
+#define CFG_VS_B_MM               {{{", ".join(str(v) for v in acfg.vs_b_mm)}}}
 #define CFG_VS_FAULT_MARGIN_MM    {acfg.vs_fault_margin_mm}
 
 #define CFG_RAIN_6H_L1_TENTH_MM   {acfg.rain_6h_l1_tenth_mm}
@@ -142,6 +159,7 @@ def main() -> None:
     ts_lines = ",\n".join(f'  "{t}"' for t in ts_arr)
     replay_h = f"""#pragma once
 // Auto-generated River Wharfe replay windows by src/export_wokwi.py
+// Bridge codes: >=0 stage mm, -1 no data, -2 below sensor range (valid low water)
 #ifdef ARDUINO
   #include <pgmspace.h>
 #else

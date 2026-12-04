@@ -1,16 +1,20 @@
-sweep,setting,events_met_60m,median_lead_min,min_lead_min,false_l3_total,false_l3_per_yr
-margin3_up_mm,250 mm,14/16,127.5,45.0,4,0.8
-margin3_up_mm,350 mm,15/16,150.0,45.0,5,1.0
-margin3_up_mm,400 mm,15/16,172.5,45.0,5,1.0
-margin3_up_mm,450 mm,15/16,195.0,45.0,7,1.4
-margin3_up_mm,550 mm,15/16,210.0,45.0,12,2.4
-margin3_up_mm,650 mm,15/16,232.5,45.0,20,4.0
-lag_error_min,-60 min,15/16,232.5,45.0,5,1.0
-lag_error_min,-30 min,15/16,202.5,45.0,5,1.0
-lag_error_min,+0 min,15/16,172.5,45.0,5,1.0
-lag_error_min,+30 min,15/16,142.5,45.0,5,1.0
-lag_error_min,+60 min,15/16,120.0,45.0,5,1.0
-sensor_noise_mm,sigma=0 mm,15/16,172.5,45.0,5,1.0
-sensor_noise_mm,sigma=15 mm,15/16,172.5,45.0,5,1.0
-sensor_noise_mm,sigma=30 mm,15/16,180.0,45.0,9,1.8
-sensor_noise_mm,sigma=50 mm,16/16,180.0,75.0,10,2.0
+sweep,setting,events_met_60m,median_lead_min,min_lead_min,false_l3_total,false_l3_per_record_yr
+margin3_up_mm,-150 mm,15/16,142.5,45.0,4,0.8
+margin3_up_mm,-50 mm,15/16,165.0,45.0,5,1.0
+margin3_up_mm,0 mm,15/16,195.0,45.0,7,1.4
+margin3_up_mm,50 mm,15/16,202.5,45.0,10,2.0
+margin3_up_mm,150 mm,15/16,210.0,45.0,12,2.4
+margin3_up_mm,250 mm,15/16,217.5,45.0,16,3.2
+lag_error_min,-60 min,15/16,255.0,45.0,7,1.4
+lag_error_min,-30 min,15/16,225.0,45.0,7,1.4
+lag_error_min,+0 min,15/16,195.0,45.0,7,1.4
+lag_error_min,+30 min,15/16,165.0,45.0,7,1.4
+lag_error_min,+60 min,15/16,135.0,45.0,7,1.4
+extra_sensor_noise_mm,+0 mm sd (on top of 4 mm),15/16,195.0,45.0,7,1.4
+extra_sensor_noise_mm,+15 mm sd (on top of 4 mm),15/16,195.0,45.0,7,1.4
+extra_sensor_noise_mm,+30 mm sd (on top of 4 mm),16/16,195.0,60.0,10,2.0
+extra_sensor_noise_mm,+50 mm sd (on top of 4 mm),16/16,195.0,105.0,12,2.4
+flashiness_x,"x1.0 (lag 420 min, max 3h rise 2.05 m)",15/16,195.0,45.0,7,1.4
+flashiness_x,"x1.25 (lag 330 min, max 3h rise 2.20 m)",16/16,165.0,75.0,8,1.6
+flashiness_x,"x1.5 (lag 285 min, max 3h rise 2.32 m)",16/16,120.0,60.0,11,2.2
+flashiness_x,"x2.0 (lag 210 min, max 3h rise 2.47 m)",13/15,90.0,45.0,19,3.8

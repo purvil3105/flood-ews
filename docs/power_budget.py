@@ -1,11 +1,26 @@
-"""Phase 2 Power Budget, Solar/Battery Sizing, Data Usage, and BOM Verification."""
+"""Power budget and 5-cloudy-day battery check for both bridge nodes (v2, realistic loads).
+
+Run:  python docs/power_budget.py
+Writes docs/power_budget.csv, docs/power_scenarios.csv and results/phase2_battery_autonomy.png.
+
+What changed from v1 (see ISSUES_AND_FIXES.md):
+  * Dev-board, buck-converter and charge-controller self-consumption are counted (they dominate a
+    "sleeping" node: about 7 Wh/day, not about 1 Wh/day).
+  * The P10 LED panel and the 300 mA hooter strobe are gone: each end has a printed sign with an
+    amber (CAUTION) and a red (CLOSED) 70 mA LED beacon, switched by MOSFETs.
+  * The barrier is a gravity drop-arm released by a 12 V solenoid latch (2 s pulse, no holding current).
+  * Alert lengths come from the simulation (results/table2_false_alarms.csv), not a guess:
+    the longest state>=2 episode in the record is about 99 h (lights on for 4 days).
+  * Battery chemistry matches the charge controller: 12 V sealed lead-acid (AGM) with a lead-acid
+    PWM controller. Usable depth of discharge 50 % (normal design), 80 % only as an emergency floor.
+"""
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -14,167 +29,180 @@ import pandas as pd
 DOCS_DIR = Path(__file__).resolve().parent
 RESULTS_DIR = DOCS_DIR.parent / "results"
 
-# Verified NASA POWER (lat=30.10, lon=78.29, Rishikesh/Dehradun foothills, 2021-2024)
-WORST_5DAY_MONSOON_PSH = 1.64   # kWh/m2/day (worst observed 5-day rolling mean in Jul-Aug)
-P10_MONSOON_PSH = 2.83          # 10th-percentile daily Jul-Aug irradiance
-MEAN_MONSOON_PSH = 4.64         # Jul-Aug mean GHI
-SYSTEM_DERATING = 0.65          # Dirt, temperature, wiring, PWM controller losses
-BUCK_EFF = 0.88                 # 12V -> 5V buck efficiency
-LITHIUM_DOD = 0.80              # Usable depth of discharge for Li-ion/LiFePO4 with BMS
+# Solar resource: NASA POWER daily GHI at the assumed Indian site (30.10 N, 78.29 E, Rishikesh /
+# Dehradun foothills), 2021-2024, Jul-Aug monsoon (checked on the NASA POWER API).
+WORST_5DAY_PSH = 1.64      # kWh/m2/day, worst 5-day rolling mean (8-12 July 2023)
+P10_MONSOON_PSH = 2.83     # 10th-percentile monsoon day
+MEAN_MONSOON_PSH = 4.64    # monsoon mean
+
+PV_DERATE = 0.60           # PWM controller holds the panel at battery voltage (~13 V of Vmp 18 V: x0.72),
+                           # plus dirt / temperature / wiring (x0.85)
+BUCK_EFF = 0.85            # LM2596 12 V -> 5 V at light load
+SLA_DOD_DESIGN = 0.50      # normal design limit for lead-acid cycle life
+SLA_DOD_EMERGENCY = 0.80   # controller low-voltage disconnect (~11.1 V) as the hard floor
+START_SOC = 0.90           # monsoon storms often follow other dull days: do not assume a full battery
+
+NODES = {
+    "Main node (bridge end A)": {"panel_w": 20, "battery_ah": 12, "battery_v": 12.0},
+    "Far-end node (bridge end B)": {"panel_w": 20, "battery_ah": 9, "battery_v": 12.0},
+}
+
+# (node, component, rail_V, mA_on, seconds_on_per_day_normal, seconds_on_per_day_alert, mA_off, note)
+LOADS = [
+    ("Main node (bridge end A)", "ESP32 30-pin dev board", 5.0, 90, 96 * 20, 288 * 20, 12,
+     "Deep sleep 12 mA = board LDO + USB-UART + LED (bare module would be 0.01 mA); awake 20 s per sample"),
+    ("Main node (bridge end A)", "JSN-SR04T + DS18B20 (MOSFET-gated)", 5.0, 10, 96 * 3, 96 * 3, 0,
+     "10 pings + temperature per 15-min sample, then switched off"),
+    ("Main node (bridge end A)", "A7670C 4G Cat-1 modem", 5.0, 250, 96 * 10, 288 * 10, 8,
+     "Registered in sleep mode (SMS/commands still arrive); 10 s MQTT burst per upload (every 15 min, every 5 min in alerts)"),
+    ("Main node (bridge end A)", "E220-900M22S LoRa (865-867 MHz)", 5.0, 110, 96 * 2, 288 * 2, 0.01,
+     "State + heartbeat to the far end with a 2 s wake-on-radio preamble"),
+    ("Main node (bridge end A)", "LM2596 buck quiescent", 12.0, 5, 86400, 86400, 0, "Always on"),
+    ("Main node (bridge end A)", "10 A PWM charge controller self-use", 12.0, 10, 86400, 86400, 0,
+     "Typical for small PWM controllers with LCD/USB (datasheets 6-20 mA)"),
+    ("Main node (bridge end A)", "Amber OR red LED beacon (70 mA)", 12.0, 70, 0, 86400, 0,
+     "Amber in L2 (CAUTION), red in L3 (CLOSED): one beacon on at a time"),
+    ("Main node (bridge end A)", "Solenoid latch release (600 mA)", 12.0, 600, 0, 2, 0,
+     "2 s pulse drops the arm; no holding current; re-armed by hand after inspection"),
+    ("Far-end node (bridge end B)", "ESP32 30-pin dev board", 5.0, 90, 96 * 3, 288 * 3, 12,
+     "Wakes on the LoRa AUX pin for each heartbeat"),
+    ("Far-end node (bridge end B)", "E220-900M22S LoRa, wake-on-radio receive", 5.0, 1.0, 86400, 86400, 0,
+     "WOR listening average (conservative)"),
+    ("Far-end node (bridge end B)", "LM2596 buck quiescent", 12.0, 5, 86400, 86400, 0, "Always on"),
+    ("Far-end node (bridge end B)", "10 A PWM charge controller self-use", 12.0, 10, 86400, 86400, 0, "As main node"),
+    ("Far-end node (bridge end B)", "Amber OR red LED beacon (70 mA)", 12.0, 70, 0, 86400, 0, "Same as main node"),
+    ("Far-end node (bridge end B)", "Solenoid latch release (600 mA)", 12.0, 600, 0, 2, 0, "Same as main node"),
+]
+MARGIN = 1.20   # +20 % for ageing, cold-cranking of the modem, unknowns
 
 
-def compute_power_budget() -> tuple[pd.DataFrame, pd.DataFrame]:
-    # Components at Main Bridge Node (12V battery nominal)
-    # Normal mode: sample every 5 min (3s active), LTE wake every 15 min (12s active), LoRa TX 0.3s every 5 min
-    # Watch/Warn (L1/L2): sample every 1 min, LTE continuous standby, P10 signboard pulsing 25% duty
-    # Close (L3): strobe pulsed 25% duty (avg 75 mA @ 12V), P10 pulsing 25% duty, actuator 30s/event
-
-    main_loads = [
-        # (Component, V_nom, I_active_mA, duty_normal, I_sleep_mA, duty_close, note)
-        ("ESP32-WROOM-32 (Main MCU)", 5.0, 80.0, 3 / 300, 2.0, 0.25, "Deep sleep 2mA; 3s wake/5min normal; 25% active in L3"),
-        ("JSN-SR04T + DS18B20 (power-gated)", 5.0, 32.0, 1.5 / 300, 0.0, 5 / 60, "MOSFET-gated; 0mA sleep; 1/min sampling in L3"),
-        ("SIM A7670C 4G LTE Cat-1", 5.0, 160.0, 12 / 900, 3.0, 0.15, "15-min MQTT burst normal; frequent telemetry/SMS in L3"),
-        ("SX1278 LoRa 433 MHz (Main)", 3.3, 120.0, 0.3 / 300, 1.5, 0.02, "Syncs state changes & heartbeats to far-end node"),
-        ("10A Solar Controller + V-divider", 12.0, 6.0, 1.0, 0.0, 1.0, "Continuous controller & divider quiescent draw"),
-        ("Promax 12V Red Strobe + Hooter (Main)", 12.0, 300.0, 0.0, 0.0, 0.25, "OFF normal; pulsed 25% duty (0.5s on / 1.5s off) in L3"),
-        ("P10 Outdoor LED Signboard (32x16)", 5.0, 1200.0, 0.0, 0.0, 0.20, "OFF normal; flashing 'CAUTION'/'CLOSED' banner in L2/L3"),
-        ("12V Linear Actuator (Main barrier)", 12.0, 2500.0, 0.0, 0.0, 30 / 86400, "30s total travel per close/open cycle"),
-    ]
-
-    far_loads = [
-        ("ESP32 (Far-End MCU)", 5.0, 70.0, 1 / 60, 2.0, 0.20, "Wakes periodically on LoRa sync; active in L3"),
-        ("SX1278 LoRa 433 MHz (Far-End)", 3.3, 12.0, 0.05, 1.5, 0.10, "Channel Activity Detection (CAD) polling"),
-        ("10A Solar Controller (Far-End)", 12.0, 6.0, 1.0, 0.0, 1.0, "Continuous controller quiescent draw"),
-        ("Promax 12V Red Strobe (Far-End)", 12.0, 300.0, 0.0, 0.0, 0.25, "OFF normal; pulsed 25% duty in L3"),
-        ("12V Linear Actuator (Far-End barrier)", 12.0, 2500.0, 0.0, 0.0, 30 / 86400, "30s total travel per close/open cycle"),
-    ]
-
-    def _summarize(loads: list[tuple], node_name: str) -> pd.DataFrame:
-        rows = []
-        for comp, v_nom, i_act, d_norm, i_slp, d_cls, note in loads:
-            conv = BUCK_EFF if v_nom < 12.0 else 1.0
-            i_avg_norm_mA = i_act * d_norm + i_slp * (1.0 - d_norm)
-            wh_norm = (v_nom * (i_avg_norm_mA / 1000.0) * 24.0) / conv
-
-            i_avg_cls_mA = i_act * d_cls + i_slp * (1.0 - d_cls)
-            wh_cls = (v_nom * (i_avg_cls_mA / 1000.0) * 24.0) / conv
-            rows.append(
-                {
-                    "node": node_name,
-                    "component": comp,
-                    "supply_V": v_nom,
-                    "active_mA": i_act,
-                    "sleep_mA": i_slp,
-                    "normal_duty_pct": round(d_norm * 100, 3),
-                    "normal_Wh_day": round(wh_norm, 2),
-                    "close_duty_pct": round(d_cls * 100, 3),
-                    "close_Wh_day": round(wh_cls, 2),
-                    "notes": note,
-                }
-            )
-        return pd.DataFrame(rows)
-
-    df_main = _summarize(main_loads, "Main Bridge Node")
-    df_far = _summarize(far_loads, "Far-End Bridge Node")
-    return df_main, df_far
+def wh_per_day(rail_v: float, ma_on: float, s_on: float, ma_off: float) -> float:
+    s_on = min(s_on, 86400)
+    mah = (ma_on * s_on + ma_off * (86400 - s_on)) / 3600.0
+    wh = rail_v * mah / 1000.0
+    return wh / BUCK_EFF if rail_v < 12 else wh
 
 
-def simulate_5_cloudy_days(df_main: pd.DataFrame, df_far: pd.DataFrame) -> None:
-    """Simulate battery State of Charge (SoC) over 5 worst-case monsoon cloudy days + 24h L3 flood closure."""
-    main_norm_wh = df_main["normal_Wh_day"].sum() * 1.25  # +25% margin
-    main_cls_wh = df_main["close_Wh_day"].sum() * 1.20
-    far_norm_wh = df_far["normal_Wh_day"].sum() * 1.25
-    far_cls_wh = df_far["close_Wh_day"].sum() * 1.20
-
-    # Battery capacities: Main 12V 10Ah = 120 Wh; Far-End 12V 5Ah = 60 Wh
-    cap_main_wh = 120.0
-    cap_far_wh = 60.0
-
-    # Solar harvest during worst 5-day monsoon spell (1.64 kWh/m2/day * 0.65 derating)
-    gen_main_wh_day = 20.0 * WORST_5DAY_MONSOON_PSH * SYSTEM_DERATING   # 20W panel
-    gen_far_wh_day = 10.0 * WORST_5DAY_MONSOON_PSH * SYSTEM_DERATING    # 10W panel
-
-    print(f"Main Node: Normal={main_norm_wh:.2f} Wh/day (w/25% margin), Close={main_cls_wh:.2f} Wh/day")
-    print(f"  5 cloudy normal days net load = {5 * main_norm_wh:.2f} Wh vs usable 120Wh*0.8 = {cap_main_wh*LITHIUM_DOD:.1f} Wh")
-    print(f"  20W panel worst 5-day monsoon harvest = {gen_main_wh_day:.2f} Wh/day ({5*gen_main_wh_day:.1f} Wh / 5d)")
-    print(f"Far-End Node: Normal={far_norm_wh:.2f} Wh/day (w/25% margin), Close={far_cls_wh:.2f} Wh/day")
-    print(f"  10W panel worst 5-day monsoon harvest = {gen_far_wh_day:.2f} Wh/day ({5*gen_far_wh_day:.1f} Wh / 5d)")
-
-    # Hourly simulation over 7 days (Days 1-5: worst cloudy monsoon with 24h L3 storm on Day 4; Days 6-7: recovery at p10=2.83)
-    hours = np.arange(0, 7 * 24 + 1)
-    soc_main_zero_pv = [100.0]
-    soc_main_monsoon_pv = [100.0]
-    soc_far_monsoon_pv = [100.0]
-
-    e_m0 = cap_main_wh
-    e_m1 = cap_main_wh
-    e_f1 = cap_far_wh
-
-    for h in range(1, len(hours)):
-        day = (h - 1) // 24
-        hod = (h - 1) % 24
-        in_flood = (day == 3)  # Day 4 is 24-hour L3 Close storm event!
-
-        load_m = (main_cls_wh if in_flood else main_norm_wh) / 24.0
-        load_f = (far_cls_wh if in_flood else far_norm_wh) / 24.0
-
-        # Simple daytime Gaussian PV curve between 07:00 and 17:00
-        pv_shape = max(0.0, np.sin(np.pi * (hod - 6.5) / 11.0)) if 6.5 <= hod <= 17.5 else 0.0
-        pv_norm = pv_shape / 7.003  # sum over 24h ~ 1.0
-        psh = WORST_5DAY_MONSOON_PSH if day < 5 else P10_MONSOON_PSH
-        gen_m = (20.0 * psh * SYSTEM_DERATING) * pv_norm
-        gen_f = (10.0 * psh * SYSTEM_DERATING) * pv_norm
-
-        e_m0 = max(0.0, min(cap_main_wh, e_m0 - load_m))
-        e_m1 = max(0.0, min(cap_main_wh, e_m1 + gen_m - load_m))
-        e_f1 = max(0.0, min(cap_far_wh, e_f1 + gen_f - load_f))
-
-        soc_main_zero_pv.append(100.0 * e_m0 / cap_main_wh)
-        soc_main_monsoon_pv.append(100.0 * e_m1 / cap_main_wh)
-        soc_far_monsoon_pv.append(100.0 * e_f1 / cap_far_wh)
-
-    print(f"Min SoC (Main, 0 PV for 5d incl 24h L3 storm on Day 4): {min(soc_main_zero_pv[:121]):.1f}%")
-    print(f"Min SoC (Main, 1.64 PSH monsoon + 24h L3 storm):       {min(soc_main_monsoon_pv):.1f}%")
-    print(f"Min SoC (Far-End, 1.64 PSH monsoon + 24h L3 storm):    {min(soc_far_monsoon_pv):.1f}%")
-
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    fig, ax = plt.subplots(figsize=(9.5, 4.4))
-    t_days = hours / 24.0
-    ax.plot(t_days, soc_main_monsoon_pv, lw=2.0, color="#1f77b4", label="Main Node (12V 10Ah + 20W PV, 1.64 PSH monsoon)")
-    ax.plot(t_days, soc_far_monsoon_pv, lw=2.0, color="#2ca02c", label="Far-End Node (12V 5Ah + 10W PV, 1.64 PSH monsoon)")
-    ax.plot(t_days, soc_main_zero_pv, lw=1.5, ls="--", color="#ff7f0e", label="Main Node (zero solar irradiance stress case)")
-    ax.axvspan(3.0, 4.0, color="#d62728", alpha=0.14, label="24-h Level 3 Bridge Closure Storm")
-    ax.axhline(20.0, color="#d62728", ls=":", lw=1.2, label="80% DoD Reserve Floor (20% SoC)")
-    ax.set_xlabel("Time (days)")
-    ax.set_ylabel("Battery State of Charge (%)")
-    ax.set_ylim(0, 105)
-    ax.set_xlim(0, 7)
-    ax.set_title("5-Cloudy-Day Monsoon Autonomy + 24-h Level 3 Storm Closure Simulation")
-    ax.legend(loc="lower left", fontsize=8)
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(RESULTS_DIR / "phase2_battery_autonomy.png", dpi=200)
-    plt.close(fig)
+def budget_table() -> pd.DataFrame:
+    rows = []
+    for node, comp, v, ma_on, s_norm, s_alert, ma_off, note in LOADS:
+        rows.append({
+            "node": node, "component": comp, "rail_V": v, "on_mA": ma_on, "off_mA": ma_off,
+            "on_s_per_day_normal": s_norm, "on_s_per_day_alert": s_alert,
+            "normal_Wh_day": round(wh_per_day(v, ma_on, s_norm, ma_off), 2),
+            "alert_Wh_day": round(wh_per_day(v, ma_on, s_alert, ma_off), 2),
+            "note": note,
+        })
+    return pd.DataFrame(rows)
 
 
-def compute_data_usage() -> None:
-    # MQTT payload: ~90 bytes JSON + ~60 bytes TCP/IP/MQTT overhead = ~150 bytes/msg
-    # Normal: 1 msg / 15 min = 96 msgs/day + 24 heartbeats/day = 120 msgs/day -> 18 KB/day = 0.54 MB/month
-    # Flood days (~30 days/yr): 1 msg/min = 1440 msgs/day -> 216 KB/day -> ~6.5 MB/yr extra
-    # Total annual data < 15 MB/year (comfortably within 100 MB/month M2M plan).
-    normal_kb_day = 120 * 150 / 1024.0
-    flood_kb_day = 1440 * 150 / 1024.0
-    annual_mb = (335 * normal_kb_day + 30 * flood_kb_day) / 1024.0
-    print(f"Cellular data usage: Normal={normal_kb_day:.1f} KB/day, Flood={flood_kb_day:.1f} KB/day, Annual={annual_mb:.2f} MB/year")
+def longest_alert_hours() -> tuple[float, float]:
+    """Longest state>=2 (lights on) and state 3 episodes in Run B, from the simulation."""
+    t2 = RESULTS_DIR / "table2_false_alarms.csv"
+    if t2.exists():
+        df = pd.read_csv(t2)
+        b = df[df["run"] == "B_faulty_full"].set_index("level")
+        return float(b.loc["L2", "max_episode_h"]), float(b.loc["L3", "max_episode_h"])
+    return 99.0, 41.0
+
+
+def solar_profile(psh: float) -> np.ndarray:
+    """Hourly kWh/m2 for one day: a half-sine from 06:00 to 18:00 that integrates to psh."""
+    h = np.arange(24) + 0.5
+    s = np.where((h > 6) & (h < 18), np.sin(np.pi * (h - 6) / 12), 0.0)
+    return psh * s / s.sum()
+
+
+def simulate(node: str, normal_w: float, alert_w: float, psh_days: list[float],
+             alert_hours: tuple[float, float]) -> np.ndarray:
+    """Hourly state of charge (fraction of nameplate Wh). Lights on during [start, end) hours."""
+    p = NODES[node]
+    cap = p["battery_ah"] * p["battery_v"]
+    soc = START_SOC * cap
+    out = [soc / cap]
+    t0, t1 = alert_hours
+    for d, psh in enumerate(psh_days):
+        sun = solar_profile(psh)
+        for h in range(24):
+            t = d * 24 + h
+            load = alert_w if t0 <= t < t1 else normal_w
+            gen = p["panel_w"] * sun[h] * PV_DERATE
+            soc = min(cap, soc + gen - load)
+            soc = max((1 - SLA_DOD_EMERGENCY) * cap, soc)   # controller low-voltage disconnect
+            out.append(soc / cap)
+    return np.array(out)
 
 
 def main() -> None:
-    df_main, df_far = compute_power_budget()
-    df_all = pd.concat([df_main, df_far], ignore_index=True)
-    df_all.to_csv(DOCS_DIR / "power_budget.csv", index=False)
-    simulate_5_cloudy_days(df_main, df_far)
-    compute_data_usage()
-    print("\nPower budget saved to docs/power_budget.csv and results/phase2_battery_autonomy.png")
+    tab = budget_table()
+    tab.to_csv(DOCS_DIR / "power_budget.csv", index=False)
+    l2_h, l3_h = longest_alert_hours()
+
+    scen_rows = []
+    curves = {}
+    for node, p in NODES.items():
+        t = tab[tab["node"] == node]
+        n_wh = float(t["normal_Wh_day"].sum()) * MARGIN
+        a_wh = float(t["alert_Wh_day"].sum()) * MARGIN
+        cap = p["battery_ah"] * p["battery_v"]
+        gen_worst = p["panel_w"] * WORST_5DAY_PSH * PV_DERATE
+
+        # A: 5 days with NO sun, normal watch mode (classic autonomy definition)
+        a_used = 5 * n_wh
+        # B: 5 worst monsoon days (1.64 PSH) with the longest simulated lights-on episode (~99 h)
+        alert_start = 24.0
+        soc_b = simulate(node, n_wh / 24, a_wh / 24, [WORST_5DAY_PSH] * 5, (alert_start, alert_start + l2_h))
+        # C: 5 days with NO sun and the same 99 h episode (beyond the brief; shows load shedding need)
+        soc_c = simulate(node, n_wh / 24, a_wh / 24, [0.0] * 5, (alert_start, alert_start + l2_h))
+        curves[node] = (soc_b, soc_c)
+        hrs_to_floor_c = next((i for i, s in enumerate(soc_c) if s <= 1 - SLA_DOD_EMERGENCY), None)
+        scen_rows += [
+            {"node": node, "scenario": "A: 5 days, no sun, normal watch",
+             "energy_needed_Wh": round(a_used, 1), "battery_Wh": cap,
+             "depth_of_discharge_pct": round(100 * a_used / cap, 0),
+             "result": "PASS" if a_used <= SLA_DOD_DESIGN * cap else "FAIL"},
+            {"node": node, "scenario": f"B: 5 days at worst monsoon sun ({WORST_5DAY_PSH} PSH), lights on {l2_h:.0f} h",
+             "energy_needed_Wh": round(4 * n_wh + (l2_h / 24) * (a_wh - n_wh) + n_wh, 1), "battery_Wh": cap,
+             "depth_of_discharge_pct": round(100 * (1 - soc_b.min()), 0),
+             "result": ("PASS" if soc_b.min() >= 1 - SLA_DOD_DESIGN else
+                        "PASS (emergency DoD)" if soc_b.min() >= 1 - SLA_DOD_EMERGENCY else "FAIL")
+                       + f"; solar {gen_worst:.1f} Wh/day"},
+            {"node": node, "scenario": f"C: 5 days, no sun, lights on {l2_h:.0f} h (beyond brief)",
+             "energy_needed_Wh": round(4 * n_wh + (l2_h / 24) * (a_wh - n_wh) + n_wh, 1), "battery_Wh": cap,
+             "depth_of_discharge_pct": round(100 * (1 - soc_c.min()), 0),
+             "result": ("PASS" if hrs_to_floor_c is None else
+                        f"needs load shedding: emergency floor reached after {hrs_to_floor_c} h")},
+        ]
+        print(f"{node}: normal {n_wh:.1f} Wh/day, alert {a_wh:.1f} Wh/day (incl. +20 %), "
+              f"battery {cap:.0f} Wh, worst-monsoon solar {gen_worst:.1f} Wh/day")
+
+    scen = pd.DataFrame(scen_rows)
+    scen.to_csv(DOCS_DIR / "power_scenarios.csv", index=False)
+    print(scen.to_string(index=False))
+
+    fig, ax = plt.subplots(figsize=(11, 4.8))
+    colors = {"Main node (bridge end A)": "#1f77b4", "Far-end node (bridge end B)": "#2ca02c"}
+    for node, (b, c) in curves.items():
+        x = np.arange(len(b)) / 24
+        p = NODES[node]
+        ax.plot(x, 100 * b, color=colors[node], lw=2,
+                label=f"{node}: {p['battery_ah']} Ah SLA + {p['panel_w']} W, worst monsoon sun")
+        ax.plot(x, 100 * c, color=colors[node], lw=1.2, ls="--", label=f"{node}: same, no sun at all")
+    ax.axvspan(1, 1 + l2_h / 24, color="#f59e0b", alpha=0.12, label=f"Longest simulated lights-on episode ({l2_h:.0f} h)")
+    ax.axhline(100 * (1 - SLA_DOD_DESIGN), color="#6b7280", ls=":", lw=1)
+    ax.text(5.02, 100 * (1 - SLA_DOD_DESIGN) + 1, "50 % design limit", fontsize=8, color="#374151")
+    ax.axhline(100 * (1 - SLA_DOD_EMERGENCY), color="#d62728", ls=":", lw=1)
+    ax.text(5.02, 100 * (1 - SLA_DOD_EMERGENCY) + 1, "Low-voltage disconnect", fontsize=8, color="#d62728")
+    ax.set_xlim(0, 5)
+    ax.set_ylim(0, 100)
+    ax.set_xlabel("Day")
+    ax.set_ylabel("Battery state of charge (%)")
+    ax.set_title("Five cloudy monsoon days with the longest simulated flood alert")
+    ax.grid(alpha=0.25)
+    ax.legend(fontsize=7.5, loc="lower left")
+    fig.tight_layout()
+    fig.savefig(RESULTS_DIR / "phase2_battery_autonomy.png", dpi=200)
+    plt.close(fig)
 
 
 if __name__ == "__main__":

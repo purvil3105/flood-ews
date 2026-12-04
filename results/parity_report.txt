@@ -1,0 +1,11 @@
+Python <-> C++ (wokwi/flood_logic.h) parity, run 2026-12-03 with: python src/compare_parity.py --docker --full-record
+Compiler: g++ 13.2.1 (Alpine 3.20 container), -std=c++11 -O2 -Wall -Wextra: no warnings
+
+ok
+  Health Flag match: 660/660 (100.00%)
+  b_eff_mm    match: 660/660 (100.00%)
+  PERFECT 100.00% PARITY across all states, health flags, and millimetre levels!
+Full record, full mode: 175296/175296 samples; state 175296/175296, health 175296/175296, b_eff 175296/175296
+Full record, local mode: 175296/175296 samples; state 175296/175296, health 175296/175296, b_eff 175296/175296
+  FULL-RECORD PARITY: 100% in both modes
+

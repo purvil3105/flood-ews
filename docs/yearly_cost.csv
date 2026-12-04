@@ -1,8 +1,8 @@
-Category,Item,Frequency,Annual Cost (INR),Notes
-Connectivity,M2M 4G SIM Data + SMS Renewal,Annual,1050,Sensorise / Airtel-Jio M2M (~12 MB/yr actual usage + emergency SMS)
-Power,Battery Bank Replacement (amortized),Every 2.5 years,1633,(Rs 2547 + Rs 1535) / 2.5 yr expected field life in outdoor enclosure
-Sensing,Ultrasonic Probe Replacement (amortized),Every 2 years,173,Rs 345 / 2 yr (condensation/corrosion preventative swap)
-Maintenance,Pre-monsoon Inspection & Panel Cleaning,Annual (May),800,Clean solar panels + ultrasonic face + test actuators + verify seals
-Maintenance,Post-flood Inspection (approx. 3-4 events/yr),Per major flood,1200,3 visits x Rs 400 local patrol/tech visual check of mount & barriers
-Spares,Fuses + Cable Glands + Relay Spare Pool,Annual allowance,300,Field consumables
-TOTAL ANNUAL RUNNING COST,All recurring opex + amortized spares,-,5156,Approx. Rs 430/month total lifecycle operating cost
+Category,Item,Frequency,Annual cost (INR),Notes
+Connectivity,SIM plan renewal,Annual,1198,"BSNL PV 1198 (Rs 2,249 if Airtel is the only operator with signal)"
+Power,Lead-acid battery replacement (amortised),Every 2.5 years,1353,"AGM life is short in Indian summer heat; LiFePO4 (about Rs 3,000 per 12 Ah) lasts longer and is the first upgrade"
+Sensing,Ultrasonic sensor replacement (amortised),Every 2 years,172,Condensation/corrosion swap; keep one spare
+Maintenance,Pre-monsoon visit (May),Annual,800,"Clean panel and sensor face, test beacons and latch release, check seals, battery voltage under load"
+Maintenance,Barrier re-arm after each closure,About 5 times a year,0,Done by the highway patrol/engineer who inspects the bridge before reopening (part of their duty)
+Spares,"Fuses, glands, MOSFET module, beacon spare pool",Annual allowance,300,Consumables
+TOTAL,Running cost from year 2,-,3823,About Rs 319 per month

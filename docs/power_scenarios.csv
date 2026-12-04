@@ -1,0 +1,7 @@
+node,scenario,energy_needed_Wh,battery_Wh,depth_of_discharge_pct,result
+Main node (bridge end A),"A: 5 days, no sun, normal watch",46.9,144.0,33.0,PASS
+Main node (bridge end A),"B: 5 days at worst monsoon sun (1.64 PSH), lights on 99 h",152.9,144.0,46.0,PASS; solar 19.7 Wh/day
+Main node (bridge end A),"C: 5 days, no sun, lights on 99 h (beyond brief)",152.9,144.0,80.0,needs load shedding: emergency floor reached after 87 h
+Far-end node (bridge end B),"A: 5 days, no sun, normal watch",37.1,108.0,34.0,PASS
+Far-end node (bridge end B),"B: 5 days at worst monsoon sun (1.64 PSH), lights on 99 h",137.1,108.0,46.0,PASS; solar 19.7 Wh/day
+Far-end node (bridge end B),"C: 5 days, no sun, lights on 99 h (beyond brief)",137.1,108.0,80.0,needs load shedding: emergency floor reached after 76 h

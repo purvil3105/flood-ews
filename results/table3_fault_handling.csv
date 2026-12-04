@@ -1,5 +1,7 @@
 fault,injected,detected,time_to_detect,effect_on_alerts
-Debris spikes (25 single-reading),"25 spikes (1.0-4.0m, incl. 0m & 6.359m)",25/25,0 min (immediate at sample),0 false L3 caused by spikes; 1-step hold rejected excursions
-Stuck sensor 12 h (quiet period),48 samples @ 0.667 m (2024-06-15 06:00),Yes,450 min,Switched to virtual sensor; max alert state=1 (no false flood alert)
-Data gap 6 h (Event 15 rising limb),24 NaN samples (2024-12-31 22:45..04:30),Yes,15 min,Virtual sensor maintained prediction; L3 fired at 2025-01-01 00:15
-Stress: Stuck 12 h (Event 12 rising limb),48 samples @ 2.441 m (2024-01-21 22:45),Yes,150 min,Fast 3h high-flow stuck check triggered virtual sensor; L3 fired at 2024-01-21 23:00
+Debris spikes (25 single readings),"25 spikes, 1-4 m offsets, incl. a no-echo dropout and a blind-zone reading",24/25 flagged; 1 indistinguishable from the true reading (harmless),0 min (same sample),0 spikes changed the alert state vs Run A
+Stuck sensor 12 h (quiet period),48 samples frozen at 1.193 m from 2024-03-01 00:00,Yes,150 min,Virtual sensor used; device-fault alert to engineer; max flood state 1
+Data gap 6 h (test Event 15 rising limb),24 missing samples 2024-12-31 22:45..04:30,Yes,15 min,Virtual sensor from upstream; L3 at 2025-01-01 00:15
+Stress: stuck 12 h on rising limb (test Event 12),48 samples frozen at 2.448 m from 2024-01-21 22:45,Yes,60 min,L3 active/raised at 2024-01-21 22:45
+"Real upstream outage 48 h (2024-06-08..10, in the EA record)",not injected: genuine gap in the Addingham feed,Yes,60 min (4 missing samples),Bridge-only rules during outage; max state 0 (river low)
+Stress: upstream offline 48 h around test Event 16,upstream feed removed 2025-09-19 22:45..2025-09-21 22:45,Yes,60 min,Falls back to bridge level + rate rules (see Run E lead in Table 1E)

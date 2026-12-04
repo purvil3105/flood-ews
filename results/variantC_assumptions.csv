@@ -1,0 +1,15 @@
+assumption,value
+pier_height_m,8.0
+sensor,"biaxial MEMS inclinometer on the pier cap (SCL3300-class), IP67 box"
+noise_sd_mdeg,3.0
+thermal_coeff_mdeg_per_C,1.5
+thermal_lag_h,2
+scour_start_after_peak_h,12
+scour_rate_fast_mdeg_day,25.0
+scour_rate_slow_mdeg_day,8.0
+inspect_mdeg,50
+inspect_persist_h,6
+drift_rate_mdeg_day,20
+close_mdeg,150
+close_persist_h,2
+close_basis,"0.15 deg on an 8 m pier moves the cap ~21 mm, close to typical bearing/joint tolerance (set by the bridge engineer)"

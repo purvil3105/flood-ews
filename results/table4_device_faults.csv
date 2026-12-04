@@ -1,0 +1,26 @@
+run,fault_flag,episodes,per_year,samples_flagged
+A_nofault_full,SPIKE,0,0.0,0
+A_nofault_full,STUCK,0,0.0,0
+A_nofault_full,SILENT,3,0.6,11
+A_nofault_full,UPSTREAM_DOWN,1,0.2,189
+A_nofault_full,BLIND (fail-safe rules),0,0.0,0
+B_faulty_full,SPIKE,24,4.8,24
+B_faulty_full,STUCK,1,0.2,38
+B_faulty_full,SILENT,4,0.8,34
+B_faulty_full,UPSTREAM_DOWN,1,0.2,189
+B_faulty_full,BLIND (fail-safe rules),0,0.0,0
+C_faulty_local,SPIKE,24,4.8,24
+C_faulty_local,STUCK,1,0.2,38
+C_faulty_local,SILENT,4,0.8,34
+C_faulty_local,UPSTREAM_DOWN,0,0.0,0
+C_faulty_local,BLIND (fail-safe rules),5,1.0,72
+D_stress_full,SPIKE,25,5.0,25
+D_stress_full,STUCK,1,0.2,44
+D_stress_full,SILENT,4,0.8,34
+D_stress_full,UPSTREAM_DOWN,1,0.2,189
+D_stress_full,BLIND (fail-safe rules),0,0.0,0
+E_upstream_down,SPIKE,24,4.8,24
+E_upstream_down,STUCK,1,0.2,38
+E_upstream_down,SILENT,4,0.8,34
+E_upstream_down,UPSTREAM_DOWN,2,0.4,379
+E_upstream_down,BLIND (fail-safe rules),0,0.0,0

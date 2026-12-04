@@ -1,7 +1,13 @@
 """Seeded field-fault injection for River Wharfe bridge sensor.
 
-Injects:
-1. At least 25 single-reading debris spikes (including during floods and 0/max readings)
+First builds the bridge SENSOR series: true gauge level + ultrasonic measurement noise
+(Gaussian, sd from config, rounded to 1 mm, separate seeded RNG stream). A real ultrasonic
+always jitters by a few mm; the stilling-well gauge record does not. Without this, a frozen
+sensor cannot be told apart from a smooth recession (the v1 bug, see ISSUES_AND_FIXES.md).
+
+Injects (on the sensor series):
+1. At least 25 single-reading debris spikes (including during floods, a no-echo dropout and a
+   reading at the blind-zone limit)
 2. One 12-hour (48-sample) stuck-sensor period in a quiet test window (plus a second
    stress-test dataset where the 12-h stuck period occurs on a test-flood rising limb)
 3. One 6-hour (24-sample) data gap on the rising limb of a test-period flood event
@@ -37,15 +43,19 @@ def inject_all_faults(cfg: dict[str, Any] | None = None) -> tuple[pd.DataFrame, 
     off_max = float(fi["spike_offset_max_m"])
     stuck_steps = int(fi["stuck_hours"]) * 4
     gap_steps = int(fi["gap_hours"]) * 4
-    deck_m = float(cfg["site_levels"]["deck_bottom_m"])
+    sn = cfg["sensor"]
+    ceiling_m = round(float(sn["face_level_m"]) - float(sn["blind_zone_m"]), 3)   # highest stage the sensor can report
+    noise_sd_m = float(sn["noise_sd_mm"]) / 1000.0
 
     in_csv = PROCESSED_DIR / "wharfe_15min.csv"
     df = pd.read_csv(in_csv, parse_dates=["timestamp_utc"], index_col="timestamp_utc")
     events_df = pd.read_csv(RESULTS_DIR / "flood_events.csv")
 
     clean = df["bridge_m"].copy()
-    faulty = clean.copy()
-    stress = clean.copy()
+    noise_rng = np.random.default_rng([seed, 1])   # independent stream: fault positions unchanged by noise
+    sensor = (clean + noise_rng.normal(0.0, noise_sd_m, size=len(clean))).round(3)
+    faulty = sensor.copy()
+    stress = sensor.copy()
 
     fault_records: list[dict[str, Any]] = []
     reserved = np.zeros(len(df), dtype=bool)
@@ -79,11 +89,28 @@ def inject_all_faults(cfg: dict[str, Any] | None = None) -> tuple[pd.DataFrame, 
         }
     )
 
-    # 2a. 12-hour stuck sensor in a quiet TEST period (2024-06-15 06:00Z -> +12h)
-    quiet_start = pd.Timestamp("2024-06-15T06:00:00Z")
-    q0 = int(df.index.get_loc(quiet_start))
+    # 2a. 12-hour stuck sensor in a quiet TEST period. It must be a time when the river is INSIDE the
+    #     sensor's range (stage above the range floor): below the floor a real ultrasonic only reports
+    #     "below range", so a frozen value there is not a physically possible fault. Pick the first test
+    #     window (from 1 March 2024) where the stage stays between floor + 0.1 m and warning - 0.6 m for
+    #     the 12 h and the 12 h either side, at least 3 days from any flood event.
+    sn_floor_m = float(sn["face_level_m"]) - float(sn["max_range_m"])
+    lo, hi = sn_floor_m + 0.10, float(cfg["site_levels"]["warning_level_m"]) - 0.60
+    calm = ((clean >= lo) & (clean <= hi)).fillna(False).to_numpy()
+    ev_times = [pd.Timestamp(t) for t in events_df["crossing_time"]]
+    q0 = None
+    for i in np.where(df.index >= pd.Timestamp("2024-03-01T00:00:00Z"))[0]:
+        if i < 48 or i + stuck_steps + 48 >= len(df):
+            continue
+        if not calm[i - 48: i + stuck_steps + 48].all():
+            continue
+        if min(abs((df.index[i] - t).total_seconds()) for t in ev_times) < 3 * 86400:
+            continue
+        q0 = int(i)
+        break
+    assert q0 is not None, "no calm in-range window found for the quiet stuck test"
     q_idxs = np.arange(q0, q0 + stuck_steps)
-    stuck_val_quiet = float(clean.iloc[q0 - 1])
+    stuck_val_quiet = float(sensor.iloc[q0 - 1])   # freezes at the last reading it gave
     for idx in q_idxs:
         reserved[max(0, idx - 4) : min(len(df), idx + 5)] = True
     faulty.iloc[q_idxs] = stuck_val_quiet
@@ -97,7 +124,7 @@ def inject_all_faults(cfg: dict[str, Any] | None = None) -> tuple[pd.DataFrame, 
             "num_samples": len(q_idxs),
             "clean_value_m": round(stuck_val_quiet, 3),
             "injected_value_m": round(stuck_val_quiet, 3),
-            "notes": "12h stuck sensor during quiet low-flow test window",
+            "notes": "12h stuck sensor in a calm test window with the river inside sensor range",
         }
     )
 
@@ -107,7 +134,7 @@ def inject_all_faults(cfg: dict[str, Any] | None = None) -> tuple[pd.DataFrame, 
     stress_start_ts = stress_cross_ts - pd.Timedelta(hours=4)
     s0 = int(df.index.get_loc(stress_start_ts))
     s_idxs = np.arange(s0, s0 + stuck_steps)
-    stuck_val_stress = float(clean.iloc[s0 - 1])
+    stuck_val_stress = float(sensor.iloc[s0 - 1])
     for idx in s_idxs:
         reserved[max(0, idx - 4) : min(len(df), idx + 5)] = True
     stress.iloc[s_idxs] = stuck_val_stress
@@ -151,16 +178,16 @@ def inject_all_faults(cfg: dict[str, Any] | None = None) -> tuple[pd.DataFrame, 
         c_val = float(clean.iloc[idx])
         if k == 1:
             inj_val = 0.0
-            note = "Zero-dropout debris spike"
+            note = "No-echo dropout (reads BELOW_RANGE)"
         elif k == 2:
-            inj_val = deck_m  # sensor-max / deck bounce
-            note = "Sensor-max (deck) debris spike"
+            inj_val = ceiling_m  # debris directly under the transducer: reads at the blind-zone limit
+            note = "Debris under transducer (blind-zone limit)"
         else:
             sign = 1.0 if (c_val < 2.0 or rng.random() > 0.35) else -1.0
             offset = float(rng.uniform(off_min, off_max))
-            inj_val = float(np.clip(c_val + sign * offset, 0.0, deck_m))
+            inj_val = float(np.clip(c_val + sign * offset, 0.0, ceiling_m))
             if abs(inj_val - c_val) < 0.8:
-                inj_val = float(np.clip(c_val + off_min, 0.0, deck_m))
+                inj_val = float(np.clip(c_val + off_min, 0.0, ceiling_m))
             note = "Flood-window debris spike" if c_val >= 1.80 else "Normal-flow debris spike"
 
         inj_val = round(inj_val, 3)
@@ -181,7 +208,8 @@ def inject_all_faults(cfg: dict[str, Any] | None = None) -> tuple[pd.DataFrame, 
         )
 
     out_df = df.copy()
-    out_df["bridge_clean_m"] = clean
+    out_df["bridge_clean_m"] = clean          # truth: used ONLY to score (danger crossings, false alarms)
+    out_df["bridge_sensor_m"] = sensor        # what a healthy ultrasonic reports (Run A input)
     out_df["bridge_faulty_m"] = faulty
     out_df["bridge_stress_m"] = stress
 

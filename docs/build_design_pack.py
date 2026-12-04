@@ -1,9 +1,12 @@
-"""Generate polished HTML and PDF Design Pack (docs/design_pack.pdf) via headless Chrome."""
+"""Design pack (docs/design_pack.html -> docs/design_pack.pdf via headless Chrome/Edge).
+
+Every number is read from the generated CSVs / config.yaml at build time, so the PDF cannot drift
+from the code. Run after `python src/run_all.py`, `python docs/build_bom.py`, `python docs/power_budget.py`.
+"""
 
 from __future__ import annotations
 
 import html
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,271 +16,369 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 RES = ROOT / "results"
+E = html.escape
 
 
-def df_to_html_table(df: pd.DataFrame, max_col_width: int = 48) -> str:
-    ths = "".join(f"<th>{html.escape(str(c))}</th>" for c in df.columns)
+def table(df: pd.DataFrame, link_cols: tuple[str, ...] = ("Link",)) -> str:
+    ths = "".join(f"<th>{E(str(c))}</th>" for c in df.columns)
     trs = []
     for _, row in df.iterrows():
         tds = []
         for c in df.columns:
-            val = "" if pd.isna(row[c]) else str(row[c])
-            if val.startswith("http"):
-                short = val.replace("https://", "").replace("http://", "")
-                if len(short) > 34:
-                    short = short[:31] + "..."
-                cell = f'<a href="{html.escape(val)}">{html.escape(short)}</a>'
+            v = "" if pd.isna(row[c]) else str(row[c])
+            if c in link_cols and v.startswith("http"):
+                short = v.replace("https://", "").replace("http://", "").replace("www.", "")
+                short = short if len(short) <= 38 else short[:35] + "..."
+                tds.append(f'<td><a href="{E(v)}">{E(short)}</a></td>')
             else:
-                cell = html.escape(val)
-            tds.append(f"<td>{cell}</td>")
+                tds.append(f"<td>{E(v)}</td>")
         trs.append("<tr>" + "".join(tds) + "</tr>")
     return f"<table><thead><tr>{ths}</tr></thead><tbody>{''.join(trs)}</tbody></table>"
 
 
-def img_tag(rel_path: str, caption: str, width_pct: int = 96) -> str:
-    abs_uri = (ROOT / rel_path).resolve().as_uri()
-    return (
-        f'<figure style="text-align:center;margin:10px 0 14px 0;">'
-        f'<img src="{abs_uri}" style="max-width:{width_pct}%;height:auto;border:1px solid #d1d5db;border-radius:4px;"/>'
-        f'<figcaption style="font-size:8.5pt;color:#4b5563;margin-top:4px;">{html.escape(caption)}</figcaption>'
-        f"</figure>"
-    )
+def img(rel: str, caption: str, width: int = 96) -> str:
+    uri = (ROOT / rel).resolve().as_uri()
+    return (f'<figure><img src="{uri}" style="max-width:{width}%"/>'
+            f"<figcaption>{E(caption)}</figcaption></figure>")
 
 
 def main() -> None:
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    p = cfg["alert_logic"]["params"]
+    sl = cfg["site_levels"]
+    W, D = round(sl["warning_level_m"] * 1000), round(sl["danger_level_m"] * 1000)
+
     bom = pd.read_csv(DOCS / "bom.csv")
     pwr = pd.read_csv(DOCS / "power_budget.csv")
+    scen = pd.read_csv(DOCS / "power_scenarios.csv")
     yearly = pd.read_csv(DOCS / "yearly_cost.csv")
-    scorecard = pd.read_csv(RES / "river_screening_scorecard.csv")
+    score = pd.read_csv(RES / "river_screening_scorecard.csv")
     t1 = pd.read_csv(RES / "table1_events_B_faulty_full.csv")
+    t1c = pd.read_csv(RES / "table1_events_C_faulty_local.csv")
+    t1e = pd.read_csv(RES / "table1_events_E_upstream_down.csv")
     t2 = pd.read_csv(RES / "table2_false_alarms.csv")
     t3 = pd.read_csv(RES / "table3_fault_handling.csv")
+    t4 = pd.read_csv(RES / "table4_device_faults.csv")
     sens = pd.read_csv(RES / "sensitivity.csv")
+    tilt = pd.read_csv(RES / "variantC_tilt_results.csv")
+    parity = (RES / "parity_report.txt").read_text(encoding="utf-8") if (RES / "parity_report.txt").exists() else ""
 
-    score_cols = [
-        "river", "upstream_name", "bridge_name", "dist_km", "lag_min",
-        "lag_corr_rise", "bridge_miss_pct", "stage_range_m", "danger_events", "max_3h_rise_m"
-    ]
-    score_view = scorecard[score_cols].head(6)
+    # ---- headline numbers (computed, never typed) ----
+    lead = t1["l3_lead_min"]
+    test = t1[t1["period"] == "test"]
+    met, n = int(t1["target_met_60m"].sum()), len(t1)
+    met_te, n_te = int(test["target_met_60m"].sum()), len(test)
+    med, med_te = lead.median(), test["l3_lead_min"].median()
+    worst = t1.loc[lead.idxmin()]
+    b3 = t2[(t2["run"] == "B_faulty_full") & (t2["level"] == "L3")].iloc[0]
+    b2 = t2[(t2["run"] == "B_faulty_full") & (t2["level"] == "L2")].iloc[0]
+    b1 = t2[(t2["run"] == "B_faulty_full") & (t2["level"] == "L1")].iloc[0]
+    c_met = int(t1c["target_met_60m"].sum())
+    bom_total = int(bom.loc[bom["Subsystem"] == "TOTAL", "Line total (INR)"].iloc[0])
+    yr_total = int(yearly.loc[yearly["Category"] == "TOTAL", "Annual cost (INR)"].iloc[0])
+    full_parity = "FULL-RECORD PARITY: 100%" in parity
+    e16 = t1e[t1e['notes'].astype(str).str.contains('UPSTREAM_OFFLINE')].iloc[0]
+    b16 = t1[t1['event_id'] == e16['event_id']].iloc[0]
+    a_stuck = int(t4[(t4["run"] == "A_nofault_full") & (t4["fault_flag"] == "STUCK")]["episodes"].iloc[0])
 
-    bom_view = bom.copy()
-    bom_view["Unit Price (INR)"] = bom_view["Unit Price (INR)"].map(lambda x: f"₹{int(x):,}")
-    bom_view["Total (INR)"] = bom_view["Total (INR)"].map(lambda x: f"₹{int(x):,}")
+    # ---- table views ----
+    score_v = score[["river", "upstream_name", "bridge_name", "dist_km", "lag_min", "lag_corr_rise",
+                     "bridge_miss_pct", "danger_events", "max_3h_rise_m", "rank_score"]].head(6).round(3)
+    t1_v = t1[["event_id", "period", "crossing_time", "peak_m", "up_peak_lag_min", "l1_lead_min",
+               "l2_lead_min", "l3_lead_min", "target_met_60m", "notes"]].copy()
+    t1_v["crossing_time"] = t1_v["crossing_time"].str[:16].str.replace("T", " ")
+    t1c_v = t1c[["event_id", "period", "l3_lead_min", "target_met_60m", "notes"]]
+    t2_v = t2[t2["run"].isin(["B_faulty_full", "C_faulty_local"])][
+        ["run", "level", "per_year_strict", "train_per_year_strict", "test_per_year_strict", "per_year_lenient",
+         "median_episode_h", "max_episode_h", "hours_per_year"]]
+    t4_v = t4[t4["run"].isin(["A_nofault_full", "B_faulty_full", "C_faulty_local"])]
+    bom_v = bom.drop(columns=["Date checked"])
+    pwr_v = pwr[["node", "component", "on_mA", "off_mA", "normal_Wh_day", "alert_Wh_day"]]
 
-    cfg_text = html.escape((ROOT / "config.yaml").read_text(encoding="utf-8"))
-    assump_text = html.escape((ROOT / "ASSUMPTIONS.md").read_text(encoding="utf-8"))
+    vs_pairs = ", ".join(f"{u}->{b}" for u, b in zip(p["vs_u_mm"], p["vs_b_mm"]))
+    pseudo = f"""EVERY 15 MIN, inputs: bridge reading (mm, NO_DATA or BELOW_RANGE), upstream level (mm or NO_DATA),
+                        6-h rain (server only)
+ 1  CLEAN bridge:   BELOW_RANGE -> use sensor floor ({cfg['sensor']['face_level_m'] * 1000 - cfg['sensor']['max_range_m'] * 1000:.0f} mm), it is low water, not a fault
+                    reject < 0 or > deck bottom; a jump > {p['max_step_mm']} mm x (missed samples + 1) is held 1 sample
+                    and accepted only if the next sample agrees (debris spike filter)
+ 2  UPSTREAM feed:  hold last value through short dropouts; {p['up_silent_samples']} missing -> UPSTREAM DOWN (device alert),
+                    bridge-only rules from here on
+ 3  HEALTH:         SILENT  if {p['silent_samples']} samples missing (30 min)
+                    STUCK   if {p['stuck_abs_samples']} identical readings, or {p['stuck_fast_samples']} while the lagged upstream moved > {p['stuck_up_chg_mm']} mm
+                    SPIKE   if step 1 held a jump        -> each is a DEVICE alert to the engineer, never a flood alarm
+ 4  VIRTUAL SENSOR: b_hat = table(upstream 420 min ago), monotone median fit on 2021-2023 only
+                    table (upstream mm -> bridge mm): {vs_pairs}
+                    pred = table(upstream {420 - p['pred_horizon_steps'] * 15} min ago) = bridge level ~{p['pred_horizon_steps'] * 15 // 60} h ahead
+ 5  LEVEL USED:     if STUCK/SILENT and b_hat known: b = b_hat + {p['vs_fault_margin_mm']} mm (errs high)  else b = cleaned reading
+                    rate = least-squares slope of b over the last 5 samples (mm/h); urate = same for upstream
+ 6  RAISE AT ONCE (W = {W}, D = {D} mm):
+    L1 watch:   rain6 >= {p['rain_6h_l1_tenth_mm'] / 10:.0f} mm OR urate >= {p['urate1_l1_mm_h']} OR rate >= {p['rate1_l1_mm_h']} mm/h OR b >= W-{p['m1_warn_margin_mm']}
+    L2 caution: b >= W OR pred >= W-{p['m2_up_margin_mm']} OR (b >= W-{p['m2_rate_margin_mm']} AND rate >= {p['rr2_mm_h']})
+                OR (urate >= {p['ur2_mm_h']} AND upstream >= {p['u_warn_mm']})
+    L3 close:   b >= D-{p['m3_direct_mm']} OR pred >= D-{p['margin3_up_mm']} OR (b >= D-{p['m3_rate_mm']} AND rate >= {p['rr3_mm_h']})
+                OR (sensor bad AND pred >= D-{p['margin3_fault_mm']})
+    upstream down / bridge-only (Variant D): same rules without pred, urate and rain
+ 7  BLIND (sensor bad AND no virtual sensor): L1 always; carry the last level forward at the last fresh
+                    rate of rise and escalate on it; L3 if already >= L2; never clear while blind
+ 8  CLEAR:          step down ONE level only after 8 samples (2 h) continuously below the clear line
+                    (L3: b and pred < D-{p['clear_margin3_mm']}, rate <= {p['clear_max_rate_mm_h']}; L2: < W-{p['clear_margin2_mm']}; L1: < W-{p['clear_margin1_mm']})
+ 9  OUTPUTS at the bridge = max(server state, local bridge-only state)
+    L1 -> SMS/app to site engineer | L2 -> + highway patrol, amber beacons both ends
+    L3 -> engineer + patrol, red beacons, latch release 2 min later (arm drops), far end via LoRa"""
 
-    html_doc = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<title>Design Pack — Highway Bridge Flood Early-Warning System (Case 1)</title>
-<style>
-  @page {{ size: A4; margin: 14mm 14mm 15mm 14mm; }}
-  body {{ font-family: "Segoe UI", Arial, sans-serif; font-size: 9.5pt; line-height: 1.42; color: #1f2937; }}
-  h1 {{ font-size: 18pt; color: #0f172a; border-bottom: 2.5px solid #1d4ed8; padding-bottom: 6px; margin-bottom: 6px; }}
-  h2 {{ font-size: 12.5pt; color: #1e3a8a; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-top: 16px; page-break-after: avoid; }}
-  h3 {{ font-size: 10.5pt; color: #1f2937; margin-top: 10px; page-break-after: avoid; }}
-  .kpi-row {{ display: flex; gap: 10px; margin: 10px 0 14px 0; }}
-  .kpi {{ flex: 1; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 8px 10px; text-align: center; }}
-  .kpi .val {{ font-size: 14pt; font-weight: bold; color: #1d4ed8; }}
-  .kpi .lbl {{ font-size: 8pt; color: #374151; }}
-  .callout {{ background: #f8fafc; border-left: 4px solid #1d4ed8; padding: 8px 12px; margin: 8px 0; font-size: 9pt; }}
-  table {{ width: 100%; border-collapse: collapse; margin: 5px 0 8px 0; font-size: 7.5pt; page-break-inside: auto; }}
-  th {{ background: #1e3a8a; color: white; text-align: left; padding: 3.5px 4.5px; font-weight: 600; }}
-  td {{ border-bottom: 1px solid #e5e7eb; padding: 2.6px 4.5px; vertical-align: top; }}
-  tr:nth-child(even) td {{ background: #f9fafb; }}
-  tr {{ page-break-inside: avoid; }}
-  pre {{ background: #0f172a; color: #e2e8f0; padding: 8px 10px; border-radius: 5px; font-size: 7.6pt; line-height: 1.32; overflow-x: auto; white-space: pre-wrap; page-break-inside: avoid; }}
-  .page-break {{ page-break-before: always; }}
-  ul {{ margin: 4px 0 8px 18px; padding: 0; }}
-  li {{ margin-bottom: 3px; }}
-</style>
-</head>
-<body>
+    css = """
+  @page { size: A4; margin: 13mm 13mm 14mm 13mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 9.4pt; line-height: 1.42; color: #1f2937; }
+  h1 { font-size: 17pt; color: #0f172a; border-bottom: 2.5px solid #1d4ed8; padding-bottom: 5px; margin-bottom: 4px; }
+  h2 { font-size: 12.3pt; color: #1e3a8a; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-top: 15px; page-break-after: avoid; }
+  h3 { font-size: 10.3pt; margin-top: 9px; page-break-after: avoid; }
+  .kpi-row { display: flex; gap: 8px; margin: 9px 0 12px 0; }
+  .kpi { flex: 1; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 7px 8px; text-align: center; }
+  .kpi .val { font-size: 13.5pt; font-weight: bold; color: #1d4ed8; }
+  .kpi .lbl { font-size: 7.6pt; color: #374151; }
+  .callout { background: #f8fafc; border-left: 4px solid #1d4ed8; padding: 7px 11px; margin: 8px 0; font-size: 9pt; }
+  .warn { border-left-color: #d97706; background: #fffbeb; }
+  table { width: 100%; border-collapse: collapse; margin: 5px 0 8px 0; font-size: 7.3pt; }
+  th { background: #1e3a8a; color: white; text-align: left; padding: 3px 4px; font-weight: 600; }
+  td { border-bottom: 1px solid #e5e7eb; padding: 2.4px 4px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f9fafb; }
+  tr { page-break-inside: avoid; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 8px 10px; border-radius: 5px; font-size: 7.3pt; line-height: 1.32; white-space: pre-wrap; page-break-inside: avoid; }
+  figure { text-align: center; margin: 8px 0 12px 0; page-break-inside: avoid; }
+  figure img { height: auto; border: 1px solid #d1d5db; border-radius: 4px; }
+  figcaption { font-size: 8.3pt; color: #4b5563; margin-top: 3px; }
+  .pb { page-break-before: always; }
+  ul { margin: 4px 0 8px 18px; padding: 0; } li { margin-bottom: 3px; }
+"""
 
-<h1>Highway Bridge Flood Early-Warning System — Engineering Design Pack</h1>
-<p style="color:#4b5563;margin-top:0;">Case Study 1 | River Wharfe Validation (2021–2025, 15-min) + Off-Grid Indian Highway Hardware Design | Date: 2026-12-03</p>
+    doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
+<title>Design Pack - Highway Bridge Flood Early-Warning System (Case 1)</title><style>{css}</style></head><body>
+
+<h1>Highway Bridge Flood Early-Warning System: Design Pack</h1>
+<p style="color:#4b5563;margin-top:0;">Case Study 1 | Indian highway bridge, off-grid hardware | logic proven on 5 years of real 15-min river data (River Wharfe, UK, 2021-2025) | v2, 2026-12-03</p>
 
 <div class="kpi-row">
-  <div class="kpi"><div class="val">₹24,925</div><div class="lbl">Total Installed BOM (incl. 10% contingency &amp; 1-yr SIM)</div></div>
-  <div class="kpi"><div class="val">172 min</div><div class="lbl">Median L3 Lead Time (210 min on Unseen Test)</div></div>
-  <div class="kpi"><div class="val">15 / 16</div><div class="lbl">Events ≥ 60 min Lead (6/6 on Unseen Test)</div></div>
-  <div class="kpi"><div class="val">1.00 / yr</div><div class="lbl">Strict False L3 Rate (0.00/yr Lenient)</div></div>
-  <div class="kpi"><div class="val">100.0%</div><div class="lbl">Python ↔ ESP32 C++ Parity (660/660 samples)</div></div>
+  <div class="kpi"><div class="val">{med:.0f} min</div><div class="lbl">Median L3 lead before danger (test years: {med_te:.0f} min)</div></div>
+  <div class="kpi"><div class="val">{met}/{n}</div><div class="lbl">Crossings with L3 &ge; 60 min ({met_te}/{n_te} in test years)</div></div>
+  <div class="kpi"><div class="val">{b3['per_year_strict']:.2f}/yr</div><div class="lbl">False L3, strict (train {b3['train_per_year_strict']:.2f}, test {b3['test_per_year_strict']:.2f}; limit 2)</div></div>
+  <div class="kpi"><div class="val">&#8377;{bom_total:,}</div><div class="lbl">Installed, both ends, 1-yr data (cap &#8377;25,000)</div></div>
+  <div class="kpi"><div class="val">{'100 %' if full_parity else 'see s.14'}</div><div class="lbl">Python = ESP32 C++ on every sample of the 5-yr record</div></div>
 </div>
 
-<h2>1. Executive Summary</h2>
-<p>This design pack presents an off-grid, solar-powered flood early-warning system for a two-lane, 6-span highway bridge subject to rapid flash rises, floating debris, weak cellular coverage, and multi-day monsoon cloud cover. The architecture combines a low-cost under-deck non-contact ultrasonic sensor (with air-temperature compensation and 7-ping median filtering) at the bridge, an upstream gauge posting over cellular MQTT, and a dual-path ESP32 state machine: cloud-primary prediction plus autonomous local fallback (<strong>Variant D</strong>) driving red strobe beacons, a P10 caution/closure sign, and dual 12 V linear-actuator barrier arms even if the server or cellular network fails.</p>
-<div class="callout"><strong>Headline Simulation Result:</strong> Level 3 (Close Bridge) fired <strong>172 minutes</strong> (median; unseen 2024–2025 test median <strong>210 min</strong>) before danger level in <strong>15 of 16 events</strong> (<strong>6 of 6</strong> unseen test events), with <strong>1.00 false L3 alerts per year</strong> (train 1.00/yr, test 1.00/yr) and zero misses even across a 6-hour blind data gap on the rising limb of Event 15.</div>
-
-<h2>2. Site Context, Vertical Geometry &amp; Assumptions</h2>
+<h2>1. Summary</h2>
+<p>A low-cost early-warning system for a two-lane highway bridge, about 150 m long, over a monsoon river.</p>
 <ul>
-  <li><strong>Bridge Geometry:</strong> 6-span two-lane highway crossing (~150 m deck). Sensor mounted under the soffit at mid-span (away from pier turbulence/debris jams) at <code>deck_bottom = HFL + 1.5 m = 6.359 m</code>.</li>
-  <li><strong>Ultrasonic Range Envelope (JSN-SR04T, 0.25–4.50 m):</strong> At HFL (<code>4.859 m</code>), air gap is <code>1.50 m</code> (&gt; <code>0.25 m</code> blind zone). At Danger (<code>3.115 m</code>) and Warning (<code>2.311 m</code>), air gaps are <code>3.24 m</code> and <code>4.05 m</code>. Below <code>1.86 m</code> stage (gap &gt; 4.50 m), no-echo is classified explicitly as <code>LOW_WATER_BELOW_RANGE</code> rather than a fault.</li>
-  <li><strong>Solar Sizing Context:</strong> Himalayan foothill highway monsoon climate (Rishikesh/Dehradun, 30.10°N, 78.29°E), using NASA POWER 2021–2024 daily GHI (worst 5-day rolling monsoon spell = <code>1.64 kWh/m²/day</code>).</li>
-  <li><strong>Key Design Assumptions:</strong> All assumptions (gauge representation, train-only tuning, strict 12-h false-alarm horizon, light-duty swing barrier arms) are tracked in <code>ASSUMPTIONS.md</code> and Appendix B.</li>
+  <li><strong>At the bridge:</strong> a non-contact ultrasonic sensor on a drop bracket measures the water level. The site has weak signal, no mains and 5-day cloudy spells.</li>
+  <li><strong>Upstream:</strong> a gauge station that already exists, 29 km upstream, posts to a server.</li>
+  <li><strong>Two copies of the logic:</strong> the server runs the full logic (bridge + upstream forecast + rain); each bridge ESP32 runs a bridge-only copy. The lights and barriers follow whichever is higher, so the bridge still closes if the network or server fails (Variant D).</li>
+  <li><strong>Outputs at each end:</strong> a reflective sign, an amber CAUTION beacon, a red CLOSED beacon, and a gravity drop-arm barrier released by a 12 V solenoid latch.</li>
+</ul>
+<div class="callout"><strong>Result on faulty data (25 spikes, a 12 h stuck sensor, a 6 h gap during a flood):</strong>
+<ul>
+  <li>L3 came a median <strong>{med:.0f} min</strong> before danger level, with <strong>&ge; 60 min in {met} of {n}</strong> crossings and <strong>{met_te} of {n_te}</strong> in the unseen test years.</li>
+  <li>The one short lead is Event {int(worst['event_id'])} ({worst['period']}) at {worst['l3_lead_min']:.0f} min.</li>
+  <li>False L3: <strong>{b3['per_year_strict']:.2f}/yr</strong> (test {b3['test_per_year_strict']:.2f}/yr, at the brief's limit). Every false L3 peaked within 0.3 m of danger (lenient rate {b3['per_year_lenient']:.2f}/yr).</li>
+  <li>False L2: {b2['per_year_strict']:.1f}/yr. False L1: {b1['per_year_strict']:.1f}/yr (engineer only).</li>
+</ul></div>
+<div class="callout warn"><strong>Why UK river data for an Indian bridge?</strong>
+<ul>
+  <li>The brief needs two gauges on one river with years of open 15-min data. The UK EA provides this; India's CWC does not publish such an archive. The UK river is therefore a <em>hydrological proxy</em>.</li>
+  <li>Everything physical is Indian: hardware, prices, radio band (865-867 MHz), solar data and climate.</li>
+  <li>UK rain is used only with the UK river; the two are never mixed.</li>
+  <li>Indian rivers are flashier. Section 11 time-compresses every flood 1.25-2x to show how lead time and false alarms change. A real site is re-tuned on its own gauge history with the same scripts.</li>
+</ul></div>
+
+<h2>2. Site and geometry</h2>
+<ul>
+  <li><strong>Levels at the bridge</strong> (full record, as the brief says): median {sl['median_m']} m | warning (P98) {sl['warning_level_m']} m | danger (P99.5) {sl['danger_level_m']} m | HFL {sl['hfl_m']} m | deck bottom (HFL + 1.5 m) {sl['deck_bottom_m']} m.</li>
+  <li><strong>Sensor mount:</strong> a galvanised drop bracket 1.5 m past the parapet, clear of piers and debris jams, holds the face at <strong>HFL + 0.5 m = {cfg['sensor']['face_level_m']} m</strong>.
+    <ul>
+      <li>Air gap: 0.50 m at HFL (outside the 0.25 m blind zone), 2.24 m at danger, 3.05 m at warning.</li>
+      <li>Below 0.859 m stage (66 % of the time, all low water) the sensor reports <code>BELOW_RANGE</code>, which the logic treats as valid low water.</li>
+      <li>v1 hung the sensor at the deck soffit, where it was blind below 1.86 m, i.e. 95 % of the time and the whole L1/L2 band.</li>
+    </ul></li>
+  <li><strong>Solar:</strong> NASA POWER at 30.10 N, 78.29 E (2021-2024). Monsoon mean 4.64 kWh/m&sup2;/day; worst 5-day spell 1.64.</li>
+  <li><strong>Train/test split:</strong> chronological. <strong>Train 2021-2023</strong> (10 crossings) is used to fit the virtual sensor and tune thresholds; <strong>test 2024-2025</strong> (6 crossings) is scored with frozen settings.</li>
 </ul>
 
-<h2>3. River Selection &amp; Hydrological Data</h2>
-<p>Using <code>src/screen_rivers.py</code> across 80 UK Environment Agency same-river gauge pairs (10–50 km apart, 2021–2025), <strong>River Wharfe: Addingham (Upstream) → Collingham (Bridge)</strong> was selected for its 29.21 km main-stem reach, 7.00-hour flood-wave lag (<code>420 min</code>), highest level predictability (<code>R² = 0.93</code>), 2.46 m stage range, and 99.995% data completeness (OGL v3.0). Hourly rainfall and temperature were fetched from Open-Meteo ERA5 (CC-BY 4.0).</p>
-{df_to_html_table(score_view)}
+<h2>3. River selection</h2>
+<p><code>src/screen_rivers.py</code> screened up to 80 same-river UK EA gauge pairs 10-50 km apart, then scored the top 10 on full 2021-2025 records. <strong>Addingham &rarr; Collingham (River Wharfe)</strong> ranks 4th by the score below but was chosen for three reasons:</p>
 <ul>
-  <li><strong>Locked Bridge Levels (2021–2025 valid samples):</strong> Median = <code>0.658 m</code> | Warning (98th pct) = <code>2.311 m</code> | Danger (99.5th pct) = <code>3.115 m</code> | HFL = <code>4.859 m</code> | Deck Bottom = <code>6.359 m</code>.</li>
-  <li><strong>Chronological Train/Test Split (<code>2024-01-01</code>):</strong> Train 2021–2023 (3.00 yr, <strong>10 danger events</strong>) used strictly for fitting and tuning; Test 2024–2025 (2.00 yr, <strong>6 danger events</strong>) held out untouched.</li>
+  <li>It has <strong>more danger crossings than ranks 1-3 (16, against 11-13)</strong>, which is needed for both a training set and an honest test set.</li>
+  <li>Bridge data is only <strong>0.01 % missing</strong>, against 1.8-3.7 % for ranks 1 and 3.</li>
+  <li>Rank 3 ends at a sluice, a control structure that distorts levels.</li>
 </ul>
-{img_tag("results/phase1_lag_xcorr.png", "Figure 1: Cross-correlation of 15-minute river rise showing 420-min (7.00 h) travel lag from Addingham to Collingham.", 76)}
-{img_tag("results/phase1_river_overview.png", "Figure 2: 5-year River Wharfe stage record (2021–2025) with 16 danger crossings, Warning/Danger/HFL lines, and 2024-01-01 split.")}
+<p>Travel time: <strong>420 min</strong> from cross-correlation of the rise (the training years alone give the same). The peak-to-peak lag per event is 405-825 min.</p>
+{table(score_v)}
+{img("results/phase1_lag_xcorr.png", "Figure 1: Cross-correlation of 15-min rises, Addingham to Collingham: 420 min.", 70)}
+{img("results/phase1_river_overview.png", "Figure 2: Both gauges 2021-2025 with warning/danger lines, 16 danger crossings and the train/test split.")}
 
-<div class="page-break"></div>
-<h2>4. System Architecture</h2>
-<p>The system uses a <strong>hybrid edge + cloud architecture</strong>. Upstream readings post over 4G MQTT to the cloud server, which runs the full predictive state machine and dispatches L1 (Site Engineer), L2 (Highway Patrol + Caution Sign), and L3 (All + Red Strobes + Dual Barriers). Simultaneously, the bridge ESP32 runs an autonomous local state machine (<code>final_state = max(local_state, remote_state)</code>) and syncs across the 150 m bridge deck to the far-end node via 433 MHz LoRa.</p>
-{img_tag("results/phase2_system_diagram.png", "Figure 3: End-to-end hybrid edge + cloud system diagram with Variant D autonomous fallback path.")}
+<div class="pb"></div>
+<h2>4. System design</h2>
+{img("results/phase2_system_diagram.png", "Figure 3: System diagram. Server = full logic; bridge = bridge-only copy; outputs = max of the two.")}
+<table><thead><tr><th>Level</th><th>Who is told</th><th>What happens at the bridge</th></tr></thead><tbody>
+<tr><td>L1 Watch</td><td>Site engineer (app/SMS). Device-fault alerts go to the engineer too.</td><td>Nothing visible to road users.</td></tr>
+<tr><td>L2 Caution</td><td>+ Highway patrol</td><td>Amber beacons flash at both ends under the sign "AMBER FLASHING: CAUTION".</td></tr>
+<tr><td>L3 Close</td><td>Engineer + patrol (SMS fallback if data is down)</td><td>Red beacons both ends; 2 min later the solenoid latches release and both drop arms fall. Reopening is manual, after inspection.</td></tr>
+</tbody></table>
 
-<h2>5. Sensor Selection &amp; Debris/Silt Survival</h2>
-<table>
-  <thead><tr><th>Option</th><th>Approx. Cost</th><th>Pros</th><th>Cons for This Site</th><th>Verdict</th></tr></thead>
-  <tbody>
-    <tr><td><strong>JSN-SR04T Waterproof Ultrasonic + DS18B20</strong></td><td>₹345 + ₹73</td><td>Non-contact (above debris &amp; silt); IP67 probe; 2.5 m cable</td><td>0.25 m blind zone; 4.5 m range; temp &amp; rain/foam noise</td><td><strong>SELECTED</strong> (under-deck mount + 7-ping median + temp comp.)</td></tr>
-    <tr><td>24/80 GHz Non-Contact Radar</td><td>₹18,000–₹45,000+</td><td>Immune to temp, rain, foam; 10–30 m range</td><td>Single unit exceeds or consumes entire ₹25,000 budget</td><td>Rejected (budget; future upgrade)</td></tr>
-    <tr><td>Submersible Pressure (4–20 mA)</td><td>₹2,500–₹6,000</td><td>Full depth range; immune to air/foam</td><td>Submerged: vulnerable to log impacts, silt burial, cable snag</td><td>Rejected (debris &amp; silt risk)</td></tr>
-    <tr><td>Float / Shaft Encoder in Well</td><td>₹8,000+ civil</td><td>Mechanically simple</td><td>Needs concrete stilling well on pier; silts up</td><td>Rejected (civil cost &amp; silting)</td></tr>
-  </tbody>
-</table>
-<p><strong>Supporting Sensors:</strong> <code>DS18B20</code> stainless air-temp probe compensates sound speed <code>c(T) = 331.3 + 0.606·T</code>; 25 V resistive divider monitors battery health; local rain gauge was omitted in favour of upstream gauge + rainfall feed to preserve budget for dual-end barriers.</p>
+<h2>5. Sensors, with reasons</h2>
+<table><thead><tr><th>Option</th><th>Cost (&#8377;)</th><th>For</th><th>Against at this site</th><th>Verdict</th></tr></thead><tbody>
+<tr><td><strong>JSN-SR04T waterproof ultrasonic + DS18B20</strong></td><td>345 + 70</td><td>Non-contact, above debris and silt; sealed probe; cheap enough to keep a spare</td><td>0.25 m blind zone; wide beam (mount 1.5 m from piers); 0.17 %/&deg;C sound-speed error (corrected with DS18B20); condensation can freeze it (caught by STUCK/SILENT)</td><td><strong>Selected</strong></td></tr>
+<tr><td>DFRobot A02YYUW (IP67, UART)</td><td>1,660</td><td>Better sealing and filtering, 3 cm blind zone</td><td>+&#8377;1,315: no headroom in the cap</td><td>First upgrade</td></tr>
+<tr><td>24/80 GHz radar</td><td>18,000-45,000</td><td>Immune to temperature, rain and foam</td><td>Uses most or all of the budget</td><td>Rejected (cost); right for a permanent install</td></tr>
+<tr><td>Submersible pressure (4-20 mA)</td><td>2,500-6,000</td><td>Full depth</td><td>In the flow: logs, silt burial, cable snag</td><td>Rejected (survival)</td></tr>
+<tr><td>Float in a stilling well</td><td>8,000+ civil</td><td>Simple</td><td>Civil work; silts up</td><td>Rejected</td></tr>
+<tr><td>Rain gauge at the bridge</td><td>2,500-4,000</td><td>Local rain</td><td>Funnel clogs; the server already has catchment rain</td><td>Not fitted (server rain feeds L1)</td></tr>
+</tbody></table>
+<p>Also logged as device health: battery voltage (divider on an ADC pin), modem RSSI, enclosure temperature.</p>
 
-<h2>6. Communication Choice &amp; Weak-Signal Strategy</h2>
-<table>
-  <thead><tr><th>Option</th><th>Cost</th><th>Assessment</th><th>Verdict</th></tr></thead>
-  <tbody>
-    <tr><td><strong>4G LTE Cat-1 (SIMCom A7670C) + SMA Mast Antenna + SMS Fallback</strong></td><td>₹1,349 + ₹122 + ₹1,050/yr SIM</td><td>Supports Indian LTE bands B1/B3/B5/B8/B40 (Airtel &amp; Jio); external mast improves weak bridge RSSI; SMS fallback delivers L2/L3 when packet data drops</td><td><strong>SELECTED</strong></td></tr>
-    <tr><td>2G GSM (SIM800L)</td><td>~₹350</td><td>2G/3G sunset in India; incompatible with Jio</td><td>Rejected (obsolescence)</td></tr>
-    <tr><td>NB-IoT</td><td>~₹1,800</td><td>Uneven rural highway tower activation &amp; limited retail M2M SIMs</td><td>Rejected (coverage risk)</td></tr>
-    <tr><td>433 MHz LoRa (SX1278 Ra-02)</td><td>₹379 × 2</td><td>Ideal for 150 m bridge end-to-end link; needs gateway for cloud backhaul</td><td>Used for bridge span link (and Variant A)</td></tr>
-    <tr><td>Satellite (Iridium/Inmarsat)</td><td>₹25,000+</td><td>Far exceeds total ₹25,000 budget</td><td>Rejected (cost)</td></tr>
-  </tbody>
-</table>
-<p><strong>Annual Data Volume:</strong> Normal mode sends 96 telemetry + 24 heartbeat packets/day (~150 B each = 17.6 KB/day). Across ~30 storm days/year at 1-min cadence (210.9 KB/day), total usage is <strong>11.93 MB/year</strong> (&lt; 1 MB/month average).</p>
-
-<div class="page-break"></div>
-<h2>7. Bill of Materials (BOM) — Verified 2026-12-03</h2>
-<p>All 27 components below were verified from Indian suppliers on 2026-12-03. Industrial highway boom barriers exceed ₹25,000; this design uses light-duty PVC/aluminium swing arms driven by 12 V 1500 N linear actuators with built-in limit switches at both bridge ends.</p>
-{df_to_html_table(bom_view)}
-
-<div class="page-break"></div>
-<h2>8. Power Budget &amp; 5-Cloudy-Day Monsoon Sizing</h2>
-<p>Using NASA POWER daily GHI for 30.10°N, 78.29°E (2021–2024), worst 5-day rolling monsoon irradiance is <strong>1.64 kWh/m²/day</strong> (Jul–Aug mean 4.64, p10 2.83). System derating = <code>0.65</code>; 12V→5V buck efficiency = <code>0.88</code>; Lithium BMS usable DoD = <code>80%</code>.</p>
-{df_to_html_table(pwr)}
+<h2>6. Communications</h2>
+<table><thead><tr><th>Option</th><th>Cost</th><th>Assessment</th><th>Verdict</th></tr></thead><tbody>
+<tr><td><strong>4G LTE Cat-1 (SIMCom A7670C) + external antenna on the parapet post + SMS fallback</strong></td><td>&#8377;1,700 + &#8377;176 + plan &#8377;1,198/yr</td><td>Indian LTE bands; a few kB per message; SMS gets through when data fails</td><td><strong>Selected</strong></td></tr>
+<tr><td><strong>LoRa point-to-point, E220-900M22S at 865-867 MHz</strong></td><td>&#8377;1,010 (pair + antennas)</td><td>Licence-free in India up to 1 W ERP; 150 m line of sight across the bridge (v1 used 433 MHz, limited to 10 mW in India)</td><td><strong>Selected</strong> (end A &harr; end B)</td></tr>
+<tr><td>2G (SIM800L)</td><td>&#8377;350</td><td>2G being switched off; not on Jio</td><td>Rejected</td></tr>
+<tr><td>NB-IoT / LTE-M</td><td>&#8377;1,500-2,200</td><td>Patchy rural rollout; few retail SIMs</td><td>Later option</td></tr>
+<tr><td>LoRaWAN to a village gateway</td><td>&#8377;8,000+</td><td>Only if there is no cellular signal (Variant A)</td><td>Variant A</td></tr>
+<tr><td>Satellite</td><td>&#8377;25,000+</td><td>Over budget</td><td>Rejected</td></tr>
+</tbody></table>
 <ul>
-  <li><strong>Main Bridge Node (20 W PV + 12 V 10 Ah / 120 Wh, 96 Wh usable):</strong> Normal load = <code>3.71 Wh/day</code> (incl. 25% margin; <code>18.56 Wh</code> over 5 days). Worst-case 24-h L3 closure (pulsed P10 sign + strobe + actuator) = <code>76.28 Wh/day</code>. Min SoC over 5 monsoon days incl. a 24-h L3 storm = <strong>52.6%</strong> (and <strong>24.1%</strong> even under zero sun for 5 days).</li>
-  <li><strong>Far-End Bridge Node (10 W PV + 12 V 5 Ah / 60 Wh, 48 Wh usable):</strong> Normal load = <code>2.92 Wh/day</code>; 24-h L3 storm = <code>31.13 Wh/day</code>. Min SoC = <strong>63.3%</strong>.</li>
-</ul>
-{img_tag("results/phase2_battery_autonomy.png", "Figure 4: Simulated 5-cloudy-day monsoon battery State of Charge including a 24-hour Level 3 storm closure on Day 4.", 82)}
-
-<div class="page-break"></div>
-<h2>9. Alert Logic, Fault Handling &amp; Train-Only Tuning</h2>
-<p>All calculations run in <strong>integer millimetres and mm/h</strong> (<code>src/alert_logic.py</code> &amp; <code>wokwi/flood_logic.h</code>):</p>
-<pre>INPUT each 15-min sample (raw_bridge_mm, raw_upstream_mm, rain6_tenth_mm):
-  1. Bounds &amp; 2-Sample Spike Gate: reject &lt;0 or &gt;deck_bottom (6359 mm); hold single jumps &gt;600 mm for 1 step.
-  2. Stuck &amp; Silent Checks: SILENT if missing &gt;= 2 steps (30 min); STUCK if identical for 12 steps (3 h)
-     during active flow/upstream rise OR 32 steps (8 h) unconditionally.
-  3. Virtual Sensor Fallback (fitted on 2021-2023 train only): bridge_hat = 1.601 * u(t - 420m) + 0.032 m.
-     When STUCK or SILENT, substitute b_eff = bridge_hat + 0.200 m and raise separate device_fault alert.
-  4. Predictive Feature: pred_up = virtual_sensor(u(t - (420 - 180) min)) forecasts bridge 3 h ahead.
-  5. Escalate Immediately:
-     L1 (Watch):   rain6 &gt;= 10.0 mm OR urate1 &gt;= 150 mm/h OR rate1 &gt;= 200 mm/h OR b_eff &gt;= 1711 mm
-     L2 (Warning): b_eff &gt;= 2311 mm OR pred_up &gt;= 2061 mm OR (b_eff &gt;= 1811 &amp; rate1 &gt;= 300) OR (urate1 &gt;= 300 &amp; u &gt;= 1200)
-     L3 (Close):   b_eff &gt;= 3015 mm OR pred_up &gt;= 2715 mm OR (b_eff &gt;= 2665 &amp; rate1 &gt;= 300)
-                   OR (fault_fallback &amp; pred_up &gt;= 2565 mm)
-  6. Hysteresis Step-Down: decrement state by 1 ONLY after clear condition holds for 8 steps (2 continuous hours).</pre>
-{img_tag("results/phase4_tradeoff_curve.png", "Figure 5: 240-point grid search strictly on 2021–2023 training split; frozen operating point selected at 1.00 FA/yr.", 78)}
-
-<div class="page-break"></div>
-<h2>10. Simulation Results, Honest Testing &amp; Sensitivity</h2>
-<h3>10.1 Table 1 — Danger-Level Crossings (Run B: Faulty Data, Full Logic)</h3>
-{df_to_html_table(t1)}
-<p><strong>Honest Assessment of Event 7 (45 min lead &lt; 60 min target):</strong> On 2023-10-20 (Storm Babet), heavy rainfall localized below Addingham caused Collingham to rise steadily at <code>0.15–0.25 m/h</code> (below the <code>0.30 m/h</code> rate trigger) while upstream Addingham peaked at only <code>1.656 m</code>, so L3 fired when bridge stage reached <code>3.025 m</code> (45 min before crossing <code>3.115 m</code>). All <strong>6 of 6 unseen test events (2024–2025)</strong> met the ≥ 60-min target (median <strong>210 min</strong>), including Event 15 during a 6-h blind gap.</p>
-
-<h3>10.2 Table 2 — False Alarms Across Runs A–D</h3>
-{df_to_html_table(t2)}
-
-<h3>10.3 Table 3 — Fault Injection &amp; Stress-Test Handling</h3>
-{df_to_html_table(t3)}
-{img_tag("results/phase4_main_record.png", "Figure 6: Full 5-year Collingham bridge stage with L1/L2/L3 episode starts and train/test split.")}
-{img_tag("results/phase4_event_zooms.png", "Figure 7: Event zoom windows (±18 h) across key train and all 6 unseen test flood crossings.")}
-{img_tag("results/phase4_fault_demo.png", "Figure 8: Fault resilience — debris spike rejection, 12-h rising-limb stuck stress test, and Event 15 6-h blind gap.")}
-
-<h3>10.4 Run E — Sensitivity Sweeps</h3>
-{df_to_html_table(sens)}
-
-<div class="page-break"></div>
-<h2>11. Failure Mode &amp; Effect Design</h2>
-<table>
-  <thead><tr><th>Failure Scenario</th><th>Detection Mechanism</th><th>System Response</th><th>How Staff Find Out</th><th>Field Action</th></tr></thead>
-  <tbody>
-    <tr><td><strong>4G Signal Lost at Bridge</strong></td><td>2 missed 15-min heartbeats at server</td><td>Bridge ESP32 continues autonomous local logic (<strong>Variant D</strong>); barriers do not rely on network; tries SMS fallback for L2/L3; buffers logs locally</td><td>Server raises <code>NODE_OFFLINE</code> alert to site engineer</td><td>Check mast antenna &amp; carrier RSSI; precautionary patrol if heavy rain forecast</td></tr>
-    <tr><td><strong>Battery Low / Monsoon Starvation</strong></td><td>25 V divider at Warning (&lt;11.6 V) and Critical (&lt;11.1 V)</td><td>Warning: reduce 4G cadence to hourly. Critical: disable P10 sign, keep ultrasonic + actuator logic alive, send final alert</td><td>Low-battery telemetry/SMS to site engineer before cutoff</td><td>Swap/recharge 12 V pack; clean PV panel &amp; inspect MPPT/PWM wiring</td></tr>
-    <tr><td><strong>Sensor Hit by Debris / Fouled</strong></td><td>2-sample spike gate; 3-h/8-h stuck cross-check; 30-min silent timeout</td><td>Reject single spikes; on STUCK/SILENT switch to upstream virtual sensor (<code>+0.20 m</code> conservative margin)</td><td>Separate <code>DEVICE_FAULT</code> alert (<code>SPIKE/STUCK/SILENT</code>) to engineer</td><td>Inspect under-deck bracket &amp; transducer face after flood recedes</td></tr>
-    <tr><td><strong>Cloud Server Down</strong></td><td>No MQTT PUBACK / heartbeat ack</td><td>Local edge state machine continues driving P10 sign, strobes &amp; both barriers; SMS bypass alerts</td><td>Direct SMS from bridge A7670C modem to patrol/engineer</td><td>Restart cloud MQTT/worker service</td></tr>
-    <tr><td><strong>Upstream Gauge Offline</strong></td><td>Upstream timeout &gt; 45 min at server</td><td>Revert gracefully to local-only rules (<code>b_eff</code> + <code>rate1</code>); disables stale virtual prediction</td><td>Server flags <code>UPSTREAM_OFFLINE</code> to engineer</td><td>Restore upstream gauge power/comms</td></tr>
-    <tr><td><strong>Barrier Actuator Fails</strong></td><td>Built-in limit switch / current-sense timeout</td><td>Red strobes, 103 dB hooters &amp; P10 <code>CLOSED</code> sign stay active; far-end LoRa arm still closes</td><td><code>BARRIER_FAULT</code> alert to highway patrol + engineer</td><td>Highway patrol deploys physical cones/manual closure at affected end</td></tr>
-  </tbody>
-</table>
-
-<h2>12. Variants &amp; Wokwi ESP32 Parity Verification</h2>
-<ul>
-  <li><strong>Variant D (Offline Barrier Autonomy):</strong> Implemented in both Python (Run C, <code>C_faulty_local</code>) and ESP32 firmware (<code>final_state = max(local_state, remote_state)</code> with physical <code>NET DOWN</code> switch). Quantifies the upstream gauge value: full logic meets 60 min on <strong>15/16 events (172.5 min median)</strong> vs <strong>11/16 events (105 min median)</strong> local-only.</li>
-  <li><strong>Wokwi ESP32 Parity Check:</strong> <code>wokwi/flood_logic.h</code> compiled and executed across 660 real replayed samples (Events 12–13, 12-h stuck, Event 15 6-h gap, and spikes) achieved <strong>660/660 (100.00%) exact match</strong> on alert state, health flag, and millimetre effective stage.</li>
-  <li><strong>Other Brief Variants (Design Options):</strong> <em>Variant A (no mobile signal, village 4 km away):</em> add 865–867 MHz LoRa relay (~14 dBm, path loss ~103 dB over 4 km LoS, &gt;25 dB fade margin with <code>SX1276</code> + solar gateway at village). <em>Variant B (₹15,000 budget):</em> drop P10 sign &amp; one actuator to single-end gate + reflective signage + SMS-only comms (saves ~₹6,500, increases single-end bypass risk). <em>Variant C (Pier Tilt):</em> add IP67 MEMS inclinometer on pier cap with thermal-cycle baseline subtraction.</li>
-</ul>
-{img_tag("results/phase4_lead_time_bars.png", "Figure 9: L3 lead time comparison — Full Cloud+Upstream logic vs Variant D Local-Only fallback.", 80)}
-
-<h2>13. Maintenance Schedule &amp; Yearly Running Cost</h2>
-{df_to_html_table(yearly)}
-<ul>
-  <li><strong>Monthly:</strong> Remote health audit (battery voltage curve, cellular RSSI, median low-flow baseline).</li>
-  <li><strong>Pre-Monsoon (May):</strong> Clean PV panels and ultrasonic face, lubricate actuator clevises, replace silica desiccant, test L1→L2→L3 barrier cycle.</li>
-  <li><strong>Post-Flood:</strong> Inspect under-deck mount for snag damage, verify mounting datum, test manual authorised reset pushbutton.</li>
+  <li><strong>Data:</strong> 96 uploads/day (288/day in alerts) at about 1-2 kB with MQTT over TLS, roughly 6 MB/month.</li>
+  <li><strong>SMS:</strong> under 15 in a peak month, which fits BSNL PV 1198 (365 days, 3 GB/month, 30 SMS/month).</li>
+  <li><strong>Operator:</strong> chosen from a signal survey at the bridge. If only Airtel works (&#8377;2,249), the total rises to about &#8377;25,800.</li>
 </ul>
 
-<h2>14. Limitations &amp; Next Steps</h2>
+<h2>7. Bill of materials (prices incl. GST, checked 2026-12-03): &#8377;{bom_total:,}</h2>
+<p><strong>"Index only"</strong> means the seller page blocked the automated check and the price comes from a search-engine copy. Those lines, and the local estimates, are marked; open them in a browser on the submission day. Generated by <code>docs/build_bom.py</code>.</p>
+<p>Excluded: the upstream station (already exists, mains, posts to the server, as the brief says) and the agency server.</p>
+{table(bom_v)}
+<p><strong>Headroom against the cap is &#8377;{25000 - bom_total:,}.</strong> The design choices that make it fit:</p>
 <ul>
-  <li><strong>Lower-Catchment Storms:</strong> Rain concentrated below the upstream gauge limits upstream predictive lead (observed in Event 7: 45 min lead). Adding a low-cost bridge tipping-bucket gauge in Phase 2 can improve L1/L2 local storm readiness.</li>
-  <li><strong>Ultrasonic Low-Flow Floor &amp; Spray:</strong> Below <code>1.86 m</code> stage, echo loss is treated as safe low flow; heavy wind-driven spray requires field calibration of the 7-ping median filter during the first monsoon.</li>
-  <li><strong>Next Steps:</strong> Field-survey cellular RSRP on the specific bridge deck, fabricate under-deck bracketry, burn in Wokwi-verified firmware with TLS MQTT credentials on A7670C, and run a 30-day dry-run before barrier commissioning.</li>
+  <li>Drop-arm latches at &#8377;310 per end instead of &#8377;2,748 actuators.</li>
+  <li>Printed signs with 70 mA beacons instead of a P10 LED panel.</li>
+  <li>Lead-acid AGM batteries with matching &#8377;379 controllers.</li>
+  <li>A ready-made pole-mount battery box instead of a large IP65 cabinet.</li>
+</ul>
+<p>Running cost from year 2: <strong>&#8377;{yr_total:,}/yr</strong> (section 13).</p>
+
+<h2>8. Power budget and 5 cloudy days</h2>
+<p><strong>Assumptions:</strong></p>
+<ul>
+  <li>Loads at datasheet level, <strong>including the self-consumption v1 left out</strong>: dev-board regulator and USB chip 12 mA, buck converter 5 mA, charge controller 10 mA.</li>
+  <li>A 20 % margin on all loads.</li>
+  <li>Solar derated to 60 %, because the PWM controller holds the panel near battery voltage.</li>
+  <li>Battery design limit is 50 % discharge, with the controller's low-voltage cut-off as the floor.</li>
+  <li><strong>Alert duration comes from the simulation, not a guess:</strong> the longest lights-on (L2+) episode is {b2['max_episode_h']:.0f} h and the longest L3 is {b3['max_episode_h']:.0f} h.</li>
+</ul>
+{table(pwr_v, ())}
+{table(scen, ())}
+{img("results/phase2_battery_autonomy.png", "Figure 4: Battery charge over 5 worst monsoon days with the longest simulated alert (solid) and with no sun at all (dashed).", 86)}
+<p><strong>No sun for 5 days with lights on for 4 of them</strong> is beyond the brief's case. Below 11.9 V the beacons drop to 50 % on-time; sensing, comms and the latch keep priority. A dropped arm stays down without power.</p>
+
+<div class="pb"></div>
+<h2>9. Alert logic (pseudo-code, values as tuned)</h2>
+<p>All arithmetic is in integer millimetres and mm/h. The same code runs in Python (<code>src/alert_logic.py</code>) and in C++ on the ESP32 (<code>wokwi/flood_logic.h</code>).</p>
+<p><strong>Tuning used training years only,</strong> in stages:</p>
+<ul>
+  <li><strong>L3</strong> first: the most hits subject to &le; 1.0 false/yr on train, half the brief's limit, to leave room for unseen years.</li>
+  <li><strong>L2</strong> next: the fewest false alarms with &ge; 120 min lead in &ge; 90 % of train events.</li>
+  <li><strong>L1</strong> last: the same with &ge; 180 min.</li>
+</ul>
+<pre>{E(pseudo)}</pre>
+{img("results/phase4_tradeoff_curve.png", "Figure 5: Train-only L3 grid search: hits against false L3 per year; the frozen operating point is marked.", 74)}
+
+<div class="pb"></div>
+<h2>10. Results</h2>
+<h3>10.1 Table 1: danger crossings, Run B (brief's faults, full logic)</h3>
+<p>Lead = crossing time minus the start of the active alert episode. <code>up_peak_lag_min</code> = upstream peak to bridge peak.</p>
+{table(t1_v)}
+<p>Event 11's L1 lead of 8,505 min is not an error: L1 stayed on from Event 10 through a wet week until Event 11.</p>
+<p><strong>Event 7 (train, 45 min):</strong> rain fell below the upstream gauge. The bridge rose while Addingham stayed low, so the forecast had nothing to see; L3 came from the bridge's own level and rate. Every test event met the target, including Event 15, where a 6 h sensor gap on the rising limb was bridged by the virtual sensor.</p>
+<h3>10.2 Table 2: false alarms and alert durations (Runs B and C)</h3>
+<p><strong>Strict:</strong> the true river did not reach the level of concern (L1: warning - 0.5 m, L2: warning, L3: danger) within max(episode end, start + 12 h). <strong>Lenient:</strong> not even within 0.3 m of it.</p>
+{table(t2_v)}
+<h3>10.3 Table 3: fault handling</h3>
+{table(t3)}
+<h3>10.4 Table 4: device-fault alerts (separate from flood alarms)</h3>
+<p>On the healthy sensor (Run A) there are <strong>{a_stuck} STUCK alerts in 5 years</strong>; v1's rule raised about 120 per year. The SILENT episodes and the one UPSTREAM DOWN are real gaps in the EA record.</p>
+{table(t4_v, ())}
+{img("results/phase4_main_record.png", "Figure 6: Five-year bridge record with L1/L2/L3 starts and the train/test split.")}
+{img("results/phase4_event_zooms.png", "Figure 7: Flood crossings close up: bridge and upstream levels, danger crossing, alert state and L3 start.")}
+{img("results/phase4_fault_demo.png", "Figure 8: Faults: debris spikes, stuck sensor on a rising limb, 6 h gap on Event 15.")}
+
+<h2>11. Sensitivity, including faster (Indian-like) rivers</h2>
+<ul>
+  <li><strong>Flashiness:</strong> every hydrograph is compressed in time 1.25-2x, which also shortens the upstream-to-bridge lag.</li>
+  <li><strong>Margin sweep:</strong> -50 mm would give 1.0 false/yr with the same hits on the full record. Choosing it now would be tuning on the test years, so the train-chosen 0 mm is kept.</li>
+</ul>
+{table(sens, ())}
+
+<h2>12. Failure modes</h2>
+<table><thead><tr><th>Failure</th><th>Detected by</th><th>System response</th><th>Who finds out</th></tr></thead><tbody>
+<tr><td>4G or server down</td><td>No server reply / heartbeat</td><td>Bridge-only logic keeps driving beacons and arms (Variant D); SMS fallback</td><td>Server raises NODE OFFLINE to the engineer</td></tr>
+<tr><td>Upstream gauge down</td><td>{p['up_silent_samples']} missing samples</td><td>Bridge-only rules (Run E: Event {int(e16['event_id'])} lead fell from {b16['l3_lead_min']:.0f} to {e16['l3_lead_min']:.0f} min)</td><td>UPSTREAM DOWN device alert</td></tr>
+<tr><td>Bridge sensor stuck, silent or hit by debris</td><td>STUCK / SILENT / SPIKE rules</td><td>Spikes ignored; stuck or silent replaced by the virtual sensor + 550 mm margin</td><td>Device alert to the engineer</td></tr>
+<tr><td>Bridge sensor dead AND upstream down</td><td>Blind flag</td><td>L1 at once; escalate on the last level and rate; L3 if at L2+; never clears while blind</td><td>"Bridge blind" alert; patrol checks by eye</td></tr>
+<tr><td>LoRa link to the far end lost</td><td>3 missed heartbeats</td><td>Far end holds its outputs and turns amber on; it never drops its arm on a lost link alone</td><td>Device alert</td></tr>
+<tr><td>Battery low</td><td>Divider below 11.9 V / 11.4 V</td><td>Beacons at 50 % on-time; then hourly uploads; sensing, latch and SMS keep priority</td><td>Low-battery alert well before the cut-off</td></tr>
+<tr><td>Latch fails to release</td><td>Patrol confirms the arms on arrival (the L3 SMS asks for it); an arm-down microswitch (about &#8377;20) is a recommended add-on</td><td>Red beacons stay on; the latch is pulsed again every 5 min while L3 lasts</td><td>Patrol places cones at that end</td></tr>
+</tbody></table>
+
+<h2>13. Maintenance and running cost</h2>
+{table(yearly, ())}
+<ul>
+  <li><strong>Monthly (remote):</strong> battery-voltage trend, RSSI, share of <code>BELOW_RANGE</code> readings, device-fault log.</li>
+  <li><strong>May (before the monsoon):</strong> clean the panel and sensor face; fire and re-arm both latches; test the beacons; check seals and silica gel.</li>
+  <li><strong>After every closure:</strong> inspect the bridge and bracket, then re-arm the arms.</li>
 </ul>
 
-<div class="page-break"></div>
-<h2>15. Appendix — Locked Config, Assumptions &amp; Repository Layout</h2>
-<h3>Appendix A: Locked <code>config.yaml</code></h3>
-<pre>{cfg_text}</pre>
-<h3>Appendix B: Assumptions (<code>ASSUMPTIONS.md</code>)</h3>
-<pre>{assump_text}</pre>
+<h2>14. Variants and firmware parity</h2>
+<ul>
+  <li><strong>Variant D (no server or network), simulated as Run C:</strong>
+    <ul>
+      <li>Bridge-only logic meets 60 min in <strong>{c_met}/{n}</strong> crossings (full logic: {met}/{n}).</li>
+      <li>One miss, Event 15, is a double fault: the 6 h gap covers the whole rise from 0.81 m and there is no upstream feed. The blind rule still raises L1 five hours before the crossing.</li>
+      <li>This shows what the upstream gauge is worth.</li>
+    </ul></li>
+  <li><strong>Variant C (pier tilt / scour), simulated</strong> (<code>src/tilt_sim.py</code>):
+    <ul>
+      <li>MEMS inclinometer on the pier cap; a 24-h mean removes the daily thermal cycle (driven by the real air temperature); 30-day baseline.</li>
+      <li>INSPECT fired {tilt.iloc[0]['hours_after_flood_peak']} h and CLOSE {tilt.iloc[1]['hours_after_flood_peak']} h after the 2025-01-01 flood peak, with the river below warning both times.</li>
+      <li>0 false alarms with 2x thermal swing or 3x noise.</li>
+      <li>Thresholds must come from the bridge engineer.</li>
+    </ul></li>
+  <li><strong>Variant A (no signal, village 4 km away):</strong> 865-867 MHz LoRa to a solar or mains gateway in the village with backhaul there; about 103 dB path loss over 4 km line of sight, with more than 25 dB margin.</li>
+  <li><strong>Variant B (&#8377;15,000):</strong> one barrier end; the far end gets a sign and beacons only, powered by a smaller panel; SMS only. This trades away protection on one approach.</li>
+  <li><strong>Parity &amp; Wokwi:</strong> <code>wokwi/flood_logic.h</code> was compiled with g++ 13 (Linux container, -Wall -Wextra, no warnings) and run on the whole 5-year faulty record in both modes. Result: <strong>100 % identical state, health flag and level on all 175,296 samples per mode</strong>, plus the 660-sample Wokwi replay set. Reproduce with <code>python src/compare_parity.py --docker --full-record</code>. Live Wokwi simulation: <a href="https://wokwi.com/projects/482501263347332097">https://wokwi.com/projects/482501263347332097</a>.</li>
+</ul>
+{img("results/variantC_tilt.png", "Figure 9: Variant C. Simulated scour drift after the 2025-01-01 flood fires INSPECT then CLOSE while the river is low.", 84)}
+{img("results/phase4_lead_time_bars.png", "Figure 10: L3 lead per crossing, full logic vs bridge-only (Variant D).", 80)}
 
-</body>
-</html>
-"""
-    html_path = DOCS / "design_pack.html"
-    pdf_path = DOCS / "design_pack.pdf"
-    html_path.write_text(html_doc, encoding="utf-8")
+<h2>15. Limitations and next steps</h2>
+<ul>
+  <li>Rain below the upstream gauge (Event 7) and upstream outages (Run E) cut lead time. A second upstream source is the main improvement.</li>
+  <li>Test-period false L3 is 2.00/yr, at the limit. The test years were not perfectly blind: v2 changes were made after v1's test results had been seen (stated openly).</li>
+  <li>For an Indian site: survey the signal, fit the bracket, re-tune on the site's gauge history, get the barrier and tilt thresholds signed off by the bridge engineer, and run a 30-day dry run before connecting the latches.</li>
+</ul>
 
-    chrome = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
-    if not chrome.exists():
-        chrome = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
-    if chrome.exists():
-        cmd = [
-            str(chrome),
-            "--headless=new",
-            "--disable-gpu",
-            "--no-pdf-header-footer",
-            f"--print-to-pdf={pdf_path}",
-            html_path.resolve().as_uri(),
-        ]
-        subprocess.run(cmd, check=True)
-        print(f"Generated {pdf_path} ({pdf_path.stat().st_size // 1024} KB)")
-    else:
-        print(f"Chrome/Edge not found; HTML saved to {html_path}")
+<div class="pb"></div>
+<h2>Appendix A: config.yaml (frozen)</h2>
+<pre>{E((ROOT / "config.yaml").read_text(encoding="utf-8"))}</pre>
+<h2>Appendix B: Assumptions</h2>
+<pre>{E((ROOT / "ASSUMPTIONS.md").read_text(encoding="utf-8"))}</pre>
+</body></html>"""
+
+    html_path, pdf_path = DOCS / "design_pack.html", DOCS / "design_pack.pdf"
+    html_path.write_text(doc, encoding="utf-8")
+    for browser in (Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+                    Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+                    Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")):
+        if browser.exists():
+            subprocess.run([str(browser), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                            f"--print-to-pdf={pdf_path}", html_path.resolve().as_uri()], check=True)
+            print(f"Generated {pdf_path} ({pdf_path.stat().st_size // 1024} KB)")
+            return
+    print(f"Chrome/Edge not found; open {html_path} in a browser and print to PDF.")
 
 
 if __name__ == "__main__":

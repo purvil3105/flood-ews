@@ -1,0 +1,4 @@
+# Only needed to rebuild the design pack PDF and the PPT (python docs/build_design_pack.py, python docs/build_pptx.py).
+-r requirements.txt
+python-pptx>=0.6.23
+lxml>=5.0

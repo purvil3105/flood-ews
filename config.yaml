@@ -5,6 +5,8 @@ data:
   end_date: '2025-12-31'
   freq_minutes: 15
   split_date: '2024-01-01'
+  note: danger/warning/HFL computed on the full record (as the brief specifies); every
+    alert-logic parameter is tuned on 2021-2023 only
 stations:
   river_name: River Wharfe
   bridge:
@@ -23,6 +25,10 @@ stations:
     catchment_area_km2: 427.0
   distance_km: 29.21
   measured_lag_minutes: 420
+  distance_note: straight-line (haversine) distance between gauges; the river path
+    is longer
+  lag_note: rise cross-correlation peak; train-only (2021-2023) gives the same 420
+    min. Per-event peak-to-peak lag ranges 405-825 min (median 540).
 site_levels:
   median_m: 0.658
   warning_level_m: 2.311
@@ -30,6 +36,14 @@ site_levels:
   hfl_m: 4.859
   deck_bottom_m: 6.359
   event_merge_gap_hours: 24
+sensor:
+  model: JSN-SR04T waterproof ultrasonic, 25-450 cm (DFRobot A02YYUW IP67 UART is the +Rs 1,315 upgrade)
+  face_level_m: 5.359
+  max_range_m: 4.5
+  blind_zone_m: 0.25
+  noise_sd_mm: 4
+  note: face on a drop bracket 0.5 m above HFL, 1.0 m below deck bottom; reports stage
+    from face_level - max_range (BELOW_RANGE below that) up to face_level - blind_zone
 fault_injection:
   num_spikes: 25
   spike_offset_min_m: 1.0
@@ -41,30 +55,60 @@ alert_logic:
   false_alarm_horizon_hours: 12
   params:
     pred_horizon_steps: 12
-    margin3_up_mm: 400
+    margin3_up_mm: 0
     m3_rate_mm: 450
     rr3_mm_h: 300
     m3_direct_mm: 100
-    margin3_fault_mm: 550
-    vs_slope_milli: 1601
-    vs_intercept_mm: 32
-    vs_fault_margin_mm: 200
+    margin3_fault_mm: 150
+    vs_fault_margin_mm: 550
     max_step_mm: 600
     silent_samples: 2
-    stuck_fast_samples: 12
-    stuck_abs_samples: 32
+    stuck_fast_samples: 6
+    stuck_abs_samples: 12
     stuck_up_chg_mm: 100
-    stuck_high_stage_mm: 900
-    rain_6h_l1_tenth_mm: 100
-    urate1_l1_mm_h: 150
-    rate1_l1_mm_h: 200
-    m1_warn_margin_mm: 600
-    m2_up_margin_mm: 250
-    m2_rate_margin_mm: 500
+    rain_6h_l1_tenth_mm: 300
+    urate1_l1_mm_h: 250
+    rate1_l1_mm_h: 250
+    m1_warn_margin_mm: 400
+    m2_up_margin_mm: 0
+    m2_rate_margin_mm: 300
     rr2_mm_h: 300
-    ur2_mm_h: 300
+    ur2_mm_h: 400
     u_warn_mm: 1200
     clear_margin3_mm: 300
     clear_margin2_mm: 300
     clear_margin1_mm: 500
     clear_max_rate_mm_h: 100
+    up_silent_samples: 4
+    up_max_mm: 6000
+    vs_u_mm:
+    - 170
+    - 400
+    - 600
+    - 800
+    - 1000
+    - 1200
+    - 1400
+    - 1600
+    - 1800
+    - 2000
+    - 2200
+    vs_b_mm:
+    - 440
+    - 633
+    - 896
+    - 1184
+    - 1564
+    - 2012
+    - 2464
+    - 3028
+    - 3383
+    - 3734
+    - 4771
+  tuning:
+    split: train = before 2024-01-01 only
+    max_false_l3_per_yr_train: 1.0
+    virtual_sensor_quantile: 0.5
+    fault_margin_quantile: 0.9
+    l2_objective: min false L2/yr s.t. L2 lead >= 120 min in >= 90% train events
+    l1_objective: min false L1/yr s.t. L1 lead >= 180 min in >= 90% train events

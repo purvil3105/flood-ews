@@ -44,7 +44,7 @@ def plot_main_record(df: pd.DataFrame, sim: pd.DataFrame, events_df: pd.DataFram
 
     ax.set_ylabel("Bridge Water Level (m)")
     ax.set_xlabel("Date (UTC)")
-    ax.set_title("River Wharfe (Collingham): 5-Year Record with Alert Markers (Run B: Faulty Data, Full Logic)")
+    ax.set_title("River Wharfe at Collingham (bridge gauge), 2021-2025: alert starts marked (Run B: injected faults, full logic)")
     ax.legend(loc="upper left", ncol=4, fontsize=8)
     ax.grid(alpha=0.25)
     ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=(1, 7)))
@@ -125,7 +125,7 @@ def plot_fault_demos(df: pd.DataFrame, sim_faulty: pd.DataFrame, sim_stress: pd.
     axes[1].plot(sim_stress.loc[w0:w1].index, sim_stress.loc[w0:w1, "b_eff_m"], lw=1.8, color="#1f77b4", label="Virtual sensor fallback (b_eff)")
     axes[1].axhline(danger, color="#d62728", ls="--", lw=1.0, label="Danger level")
     axes[1].set_ylabel("Stage (m)")
-    axes[1].set_title("Fault 2 (Stress): 12-h Stuck Sensor on Rising Limb of Event 12 -> Virtual Sensor Triggers L3")
+    axes[1].set_title("Fault 2 (stress): sensor frozen for 12 h on the rising limb of Event 12 -> detected, virtual sensor takes over")
     ax1r = axes[1].twinx()
     ax1r.step(sim_stress.loc[w0:w1].index, sim_stress.loc[w0:w1, "state"], where="post", color="#111827", alpha=0.65)
     ax1r.set_ylim(-0.2, 3.5); ax1r.set_yticks([0, 1, 2, 3]); ax1r.set_ylabel("State")
@@ -143,7 +143,7 @@ def plot_fault_demos(df: pd.DataFrame, sim_faulty: pd.DataFrame, sim_stress: pd.
     axes[2].axhline(danger, color="#d62728", ls="--", lw=1.0, label="Danger level")
     axes[2].set_ylabel("Stage (m)")
     axes[2].set_xlabel("Date / Time (UTC)")
-    axes[2].set_title("Fault 3 (Test Event 15): 6-h Data Gap Across Danger Crossing -> Virtual Sensor Still Fires L3 Early")
+    axes[2].set_title("Fault 3 (test Event 15): 6-h data gap on the rising limb -> virtual sensor from upstream keeps the logic running")
     ax2r = axes[2].twinx()
     ax2r.step(sim_faulty.loc[w0:w1].index, sim_faulty.loc[w0:w1, "state"], where="post", color="#111827", alpha=0.65)
     ax2r.set_ylim(-0.2, 3.5); ax2r.set_yticks([0, 1, 2, 3]); ax2r.set_ylabel("State")
@@ -159,21 +159,22 @@ def plot_fault_demos(df: pd.DataFrame, sim_faulty: pd.DataFrame, sim_stress: pd.
 def plot_lead_bars(t1_full: pd.DataFrame, t1_local: pd.DataFrame) -> None:
     x = np.arange(len(t1_full))
     w = 0.38
-    full_vals = t1_full["l3_lead_min"].fillna(-30.0).to_numpy()
-    local_vals = t1_local["l3_lead_min"].fillna(-30.0).to_numpy()
+    full_vals = t1_full["l3_lead_min"].fillna(-60.0).clip(lower=-75).to_numpy()
+    local_vals = t1_local["l3_lead_min"].fillna(-60.0).clip(lower=-75).to_numpy()
 
     fig, ax = plt.subplots(figsize=(12, 4.8))
-    ax.bar(x - w / 2, full_vals, width=w, color="#1f77b4", label="Full Logic (Bridge + Upstream 7h + Virtual Sensor)")
-    ax.bar(x + w / 2, local_vals, width=w, color="#ff7f0e", alpha=0.85, label="Local-Only Fallback (Variant D: Bridge Sensor Only)")
+    ax.bar(x - w / 2, full_vals, width=w, color="#1f77b4", label="Full logic (bridge + upstream + virtual sensor)")
+    ax.bar(x + w / 2, local_vals, width=w, color="#ff7f0e", alpha=0.85, label="Bridge-only edge logic (Variant D, network down)")
     ax.axhline(60.0, color="#d62728", ls="--", lw=1.5, label="60-minute target")
     ax.axhline(0.0, color="black", lw=0.8)
 
     # Mark train/test boundary between Event 10 and Event 11
     n_train = int((t1_full["period"] == "train").sum())
-    ax.set_ylim(-80, 355)
+    top = max(355.0, float(np.nanmax(full_vals)) + 40)
+    ax.set_ylim(-80, top)
     ax.axvline(n_train - 0.5, color="black", ls=":", lw=1.4)
-    ax.text(n_train - 0.65, 332, "<- Train (2021-2023)", ha="right", fontsize=8.5, fontweight="bold")
-    ax.text(n_train - 0.35, 332, "Test (2024-2025) ->", ha="left", fontsize=8.5, fontweight="bold")
+    ax.text(n_train - 0.65, top - 25, "<- Train (2021-2023)", ha="right", fontsize=8.5, fontweight="bold")
+    ax.text(n_train - 0.35, top - 25, "Test (2024-2025) ->", ha="left", fontsize=8.5, fontweight="bold")
 
     ax.set_xticks(x)
     ax.set_xticklabels([f"E{int(eid)}" for eid in t1_full["event_id"]])
@@ -193,16 +194,16 @@ def plot_tradeoff_curve(cfg: dict) -> None:
 
     fig, ax = plt.subplots(figsize=(8.5, 4.8))
     sc = ax.scatter(
-        sweep["train_false_l3_per_yr"],
-        sweep["median_lead_min"],
-        c=sweep["hits_60m"],
+        sweep["L3_false_per_yr"],
+        sweep["L3_median_lead"],
+        c=sweep["L3_hits"],
         cmap="viridis",
         alpha=0.75,
         s=45,
         label="Grid candidates (Train 2021-2023)",
     )
     cbar = fig.colorbar(sc, ax=ax)
-    cbar.set_label("Train events with L3 lead >= 60 min (out of 10)")
+    cbar.set_label("Train events with L3 lead >= 60 min")
 
     sel = sweep[
         (sweep["pred_horizon_steps"] == p["pred_horizon_steps"])
@@ -214,20 +215,21 @@ def plot_tradeoff_curve(cfg: dict) -> None:
     if not sel.empty:
         r = sel.iloc[0]
         ax.scatter(
-            [r["train_false_l3_per_yr"]],
-            [r["median_lead_min"]],
+            [r["L3_false_per_yr"]],
+            [r["L3_median_lead"]],
             s=170,
             color="#d62728",
             marker="*",
             edgecolor="black",
             zorder=6,
-            label=f"Frozen operating point ({r['train_false_l3_per_yr']:.2f} FA/yr, {r['median_lead_min']:.0f} min)",
+            label=f"Frozen operating point ({r['L3_false_per_yr']:.2f} FA/yr, {r['L3_median_lead']:.0f} min)",
         )
 
-    ax.axvline(2.0, color="#d62728", ls="--", lw=1.2, label="Max target (2.0 false L3 / year)")
+    ax.axvline(2.0, color="#d62728", ls="--", lw=1.2, label="Brief limit (2 false L3 / year)")
+    ax.axvline(1.0, color="#6b7280", ls=":", lw=1.2, label="Tuning cap used (1 / year, headroom)")
     ax.set_xlabel("Train False Level 3 Alarms per Year (strict)")
     ax.set_ylabel("Median L3 Lead Time on Train Events (min)")
-    ax.set_title("Train-Split Threshold Trade-off Curve (240 Parameter Combinations)")
+    ax.set_title(f"L3 Trade-off on the Training Years Only ({len(sweep)} parameter combinations)")
     ax.legend(loc="lower right", fontsize=8)
     ax.grid(alpha=0.3)
     fig.tight_layout()

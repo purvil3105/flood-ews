@@ -1,0 +1,6 @@
+alert,first_fired,hours_after_flood_peak,bridge_level_at_alert_m,below_warning_level
+INSPECT,2025-01-05T04:30:00+00:00,84.2,0.96,True
+CLOSE,2025-01-11T03:15:00+00:00,227.0,0.76,True
+"False INSPECT episodes, no scour (nominal)",0,,,
+"False INSPECT episodes, no scour, 2x thermal",0,,,
+"False INSPECT episodes, no scour, 3x noise",0,,,

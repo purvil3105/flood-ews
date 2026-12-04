@@ -1,6 +1,15 @@
-// Highway Bridge Flood Early-Warning System (ESP32 Wokwi Simulation)
-// Models 4G LTE via WiFi + MQTT, HC-SR04 as JSN-SR04T stand-in, 2x Servos as barriers,
-// SSD1306 OLED as P10 signboard, and Variant D autonomous local fallback.
+// Highway Bridge Flood Early-Warning System (ESP32 Wokwi simulation)
+// Stand-ins: Wi-Fi + MQTT for the A7670C 4G modem (Wokwi has no cellular part), HC-SR04 for the
+// JSN-SR04T ultrasonic, servos for the drop-arm barriers (solenoid latch in the field), LEDs for the
+// amber/red LED beacons, SSD1306 OLED for the CAUTION/CLOSED sign. The buzzer is a demo cue only:
+// the field unit has no hooter. In the field the latch releases 2 min after the red beacons start;
+// at the demo speed (1 sample = 15 min) that delay is shorter than one step, so it is not modelled.
+// Two state machines run every sample: FULL (what the server computes with the upstream gauge)
+// and LOCAL (bridge sensor only). Outputs follow max(local, remote): Variant D.
+// Serial log columns: index,timestamp_utc,state,health,b_eff_mm  <- FULL logic, for parity with
+//                     results/expected_states.csv;  then final_state,local_state,mode.
+// Barrier latch: once closed, the barrier stays closed until the state is below L3 AND an
+// authorised person presses reset (design choice: no automatic reopening).
 
 #include <WiFi.h>
 #include <PubSubClient.h>
@@ -50,6 +59,8 @@ bool g_barrier_latched = false;
 unsigned long g_last_step_ms = 0;
 const unsigned long STEP_INTERVAL_MS = 180;  // Fast simulated 15-min replay step
 
+// Returns stage mm, RAW_BELOW_RANGE if there is no echo within range (low water).
+// (On the real UART sensor, missing frames would return RAW_NO_DATA -> SILENT.)
 int32_t readLiveUltrasonicStageMm() {
   digitalWrite(PIN_TRIG, LOW);
   delayMicroseconds(2);
@@ -57,12 +68,14 @@ int32_t readLiveUltrasonicStageMm() {
   delayMicroseconds(10);
   digitalWrite(PIN_TRIG, LOW);
   long dur = pulseIn(PIN_ECHO, HIGH, 30000);
-  if (dur <= 0) return -1;
-  // Convert air-gap distance (mm) below deck_bottom_mm to river stage (mm)
-  int32_t dist_mm = (int32_t)((dur * 343L) / 2000L);
-  int32_t stage_mm = CFG_DECK_BOTTOM_MM - dist_mm;
-  if (stage_mm < 0) stage_mm = 0;
-  return stage_mm;
+  if (dur <= 0) return RAW_BELOW_RANGE;
+  int32_t dist_mm = (int32_t)((dur * 343L) / 2000L);   // 343 m/s; real node compensates with DS18B20
+  if (dist_mm > CFG_SENSOR_MAX_RANGE_MM) return RAW_BELOW_RANGE;
+  // Wokwi's simulated echo is noise-free, so an untouched slider repeats the same mm value and the
+  // logic would (correctly) flag STUCK after 12 samples. A real JSN-SR04T jitters by a few mm, so
+  // add +/-3 mm of dither here (LIVE mode only; the replay data already carries 4 mm sensor noise).
+  dist_mm += (int32_t)(esp_random() % 7) - 3;
+  return CFG_SENSOR_FACE_MM - dist_mm;                  // sensor face is CFG_SENSOR_FACE_MM above datum
 }
 
 void ensureMqtt(bool net_ok) {
@@ -124,7 +137,8 @@ void driveOutputs(int final_state, const StepResult& res, const char* ts, bool r
   display.println(final_state);
 
   display.print("Sensor: ");
-  display.println(health_name(res.health));
+  display.print(health_name(res.health));
+  display.println(res.up_down ? " UP:DOWN" : "");
 
   display.print(replay_mode ? "REPLAY " : "LIVE   ");
   display.println(net_ok ? "NET:OK" : "NET:DOWN(D)");
@@ -168,7 +182,7 @@ void setup() {
   }
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);
 
-  Serial.println("index,timestamp_utc,state,health,b_eff_mm,mode");
+  Serial.println("index,timestamp_utc,state,health,b_eff_mm,final_state,local_state,mode");
 }
 
 void loop() {
@@ -205,16 +219,17 @@ void loop() {
     driveOutputs(final_state, active_res, ts, true, net_ok);
     publishTelemetry(net_ok, ts, active_res, final_state);
 
-    Serial.printf("%d,%s,%d,%s,%d,%s\n",
-                  g_idx, ts, final_state, health_name(active_res.health),
-                  active_res.b_eff_mm, net_ok ? "FULL" : "LOCAL_D");
+    Serial.printf("%d,%s,%d,%s,%d,%d,%d,%s\n",
+                  g_idx, ts, full_res.state, health_name(full_res.health), full_res.b_eff_mm,
+                  final_state, local_res.state, net_ok ? "NET_OK" : "NET_DOWN_LOCAL_ONLY");
     g_idx++;
   } else {
     int32_t rb = readLiveUltrasonicStageMm();
     StepResult local_res = step_alert_logic(g_local_state, rb, -1, 0, false);
     driveOutputs(local_res.state, local_res, "LIVE_SLIDER", false, net_ok);
     publishTelemetry(net_ok, "LIVE_SLIDER", local_res, local_res.state);
-    Serial.printf("LIVE,LIVE_SLIDER,%d,%s,%d,LIVE\n",
-                  local_res.state, health_name(local_res.health), local_res.b_eff_mm);
+    Serial.printf("LIVE,LIVE_SLIDER,%d,%s,%d,%d,%d,LIVE\n",
+                  local_res.state, health_name(local_res.health), local_res.b_eff_mm,
+                  local_res.state, local_res.state);
   }
 }
