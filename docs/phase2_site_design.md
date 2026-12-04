@@ -101,7 +101,7 @@ v1 used 433 MHz modules. In India that band is limited to 10 mW, so v2 moves to 
 - The bridge runs the bridge-only logic itself.
 - The outputs follow `max(server, local)`. If the server or network is down, the bridge still closes on its own readings.
 
-## 5. Bill of materials (v2) — ₹24,786 installed, both ends, 1 year of data
+## 5. Bill of materials (v2) — ₹24,717 installed, both ends, 1 year of data
 
 Full table with 31 lines, links and check notes: [`bom.csv`](bom.csv).
 
@@ -111,11 +111,11 @@ Full table with 31 lines, links and check notes: [`bom.csv`](bom.csv).
 | Controllers (2 × ESP32) | 884 | 3.6 % |
 | Comms (4G modem, antenna, LoRa × 2, SIM + 1-year plan) | 4,084 | 16.5 % |
 | Outputs (2 signs, 2 red + 2 amber beacons, 2 latches, MOSFETs, buttons) | 5,074 | 20.5 % |
-| Power (2 × 20 W panels, 12 Ah + 9 Ah AGM, 2 controllers, bucks, TVS, fuses) | 6,621 | 26.7 % |
-| Enclosures and wiring | 1,808 | 7.3 % |
-| Fabrication (sensor bracket, 2 drop arms, 2 battery boxes, mounts) | 3,700 | 14.9 % |
+| Power (2 × 20 W panels, 12 Ah + 9 Ah AGM, 2 controllers, bucks, TVS, fuses) | 6,621 | 26.8 % |
+| Enclosures and wiring | 1,739 | 7.0 % |
+| Fabrication (sensor bracket, 2 drop arms, 2 battery boxes, mounts) | 3,700 | 15.0 % |
 | Installation (2 technicians × 1 day + transport) | 2,200 | 8.9 % |
-| **Total** | **24,786** | **headroom ₹214** |
+| **Total** | **24,717** | **headroom ₹283** |
 
 **Notes on the prices:**
 - Prices include GST and were checked on **2026-12-03**.

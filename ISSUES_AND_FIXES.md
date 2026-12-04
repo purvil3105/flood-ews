@@ -12,7 +12,7 @@ All v2 numbers come from `python src/run_all.py` (see [results/RESULTS.md](resul
 | False L3 ≤ 2 per year | 1.00/yr | **1.40/yr strict** (train 1.00, test 2.00, at the limit); **0.00/yr lenient**: every false L3 came within 0.3 m of danger |
 | False L2 / false L1 | not reported (actually 8.0 and 91 per year) | **4.0/yr and 24.8/yr** |
 | Device-fault alerts on a healthy sensor | not reported (about 120 per year, see L2) | **0 STUCK, 0 SPIKE**; 3 SILENT (real gaps in the EA record); 1 UPSTREAM DOWN (a real 48 h outage) |
-| Cost ≤ ₹25,000 | ₹24,925 | **₹24,786** (31 lines). The design is fixed (see H1–H6); v1 hid an over-budget design behind unrealistic labour and fabrication figures |
+| Cost ≤ ₹25,000 | ₹24,925 | **₹24,717** (31 lines). The design is fixed (see H1–H6); v1 hid an over-budget design behind unrealistic labour and fabrication figures |
 | 5 cloudy days | pass, using a 3.7 Wh/day load | **pass, using realistic 9.4 / 7.4 Wh/day loads**, including the longest simulated alert (lights on 99 h) at worst monsoon sun |
 | Python ↔ ESP32 parity | "100 %": a native g++ check of 660 samples; never run on this machine | **100 % on every sample of the 5-year record** (175,296 × 2 modes), compiled with g++ 13 in Linux (Docker), no warnings |
 
@@ -124,7 +124,7 @@ Not done on this machine: capturing a real Wokwi serial log. The steps are in th
 | H10 | No surge protection | Long cables on a bridge | TVS diode on each 12 V input, fuse at each battery. |
 | H11 | Ultrasonic temperature error understated | 0.17 %/°C over a 4 m gap = 0.2 m across a 30 °C swing | DS18B20 in the sensor's air path; correction in firmware. |
 
-The BOM total is now honest at ₹24,786, but the headroom is only ₹214. Two risks:
+The BOM total is now honest at ₹24,717, but the headroom is only ₹283. Two risks:
 - If only Airtel has signal at the site, the plan costs ₹2,249 and the total becomes about ₹25,800.
 - Seven lines are index-only and seven are local estimates.
 

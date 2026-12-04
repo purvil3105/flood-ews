@@ -2,7 +2,7 @@
 
 Off-grid, solar-powered flood early-warning system for a two-lane, 6-span highway bridge with weak cellular signal, floating debris, and no mains power.
 
-- **Installed Cost:** **₹24,786** (both bridge ends, incl. 1-year M2M data plan; [`docs/bom.csv`](docs/bom.csv))
+- **Installed Cost:** **₹24,717** (both bridge ends, incl. 1-year M2M data plan; [`docs/bom.csv`](docs/bom.csv))
 - **Validation Data:** 5 years (2021–2025, 15-min) of River Wharfe levels + Open-Meteo rainfall with seeded field faults
 - **Live ESP32 Simulation (Wokwi):** https://wokwi.com/projects/482501263347332097
 - **Firmware Parity:** ESP32 C++ (`wokwi/flood_logic.h`) matches Python (`src/alert_logic.py`) on **100%** of the 5-year record (`175,296 × 2` modes) and all 660 Wokwi replay samples
@@ -14,7 +14,7 @@ Off-grid, solar-powered flood early-warning system for a two-lane, 6-span highwa
 | L3 lead time before danger (`3.115 m`) | ≥ 60 min | **195 min** median (**210 min** unseen test); **15/16** events ≥ 60 min (**6/6** test; Event 7 = 45 min) |
 | False L3 closures | ≤ 2 / year | **1.40 / yr** strict (train 1.00, test 2.00); **0.00 / yr** lenient (within 0.30 m of danger) |
 | Fault resilience | 20+ spikes, 12 h stuck, 6 h flood gap | **25/25** spikes rejected; 12 h stuck & 6 h flood-limb gap handled via upstream virtual sensor |
-| Autonomy & budget | 5 cloudy days, < ₹25,000 | Passes worst NASA POWER monsoon spell + 99 h lights-on; **₹24,786** capex, **₹3,823/yr** opex |
+| Autonomy & budget | 5 cloudy days, < ₹25,000 | Passes worst NASA POWER monsoon spell + 99 h lights-on; **₹24,717** capex, **₹3,823/yr** opex |
 
 ---
 
@@ -64,7 +64,7 @@ python src/run_all.py
 |---|---|
 | [`docs/design_pack.pdf`](docs/design_pack.pdf) | Complete 15-section engineering design pack (system diagram, sensor/comms trades, BOM, power budget, pseudo-code, results, failure design, variants) |
 | [`docs/Flood_EWS_Presentation.pptx`](docs/Flood_EWS_Presentation.pptx) | 15-slide presentation for site engineers and review panel |
-| [`docs/bom.csv`](docs/bom.csv), [`power_budget.csv`](docs/power_budget.csv), [`yearly_cost.csv`](docs/yearly_cost.csv) | Verified Indian BOM (`₹24,786`), monsoon power scenarios, and annual opex (`₹3,823/yr` from yr 2) |
+| [`docs/bom.csv`](docs/bom.csv), [`power_budget.csv`](docs/power_budget.csv), [`yearly_cost.csv`](docs/yearly_cost.csv) | Verified Indian BOM (`₹24,717`), monsoon power scenarios, and annual opex (`₹3,823/yr` from yr 2) |
 | [`src/`](src/) | Simulation pipeline, river screening, fault injection, integer-mm state machine (`alert_logic.py`), Variant C (`tilt_sim.py`), parity & plots |
 | [`results/`](results/) | [`RESULTS.md`](results/RESULTS.md), event/false-alarm/fault/sensitivity CSVs (Runs A–E), 200-dpi PNG figures, parity report |
 | [`wokwi/`](wokwi/) | ESP32 sketch (`sketch.ino`), `flood_logic.h`, `diagram.json`, generated `config.h` & `replay_data.h`, `receiver.py` |
@@ -78,4 +78,4 @@ python src/run_all.py
 - **Local lower-catchment storms:** Rain falling below Addingham limits upstream warning (Event 7: `45 min` lead).
 - **Upstream outages:** Losing the upstream gauge reduces warning to bridge-only rules (Run E: `45 min`; Variant D Run C: `11/16` ≥ 60 min).
 - **Test-set headroom & flashiness:** Test false L3 is `2.00/yr` (`0.00/yr` lenient); at 1.5× faster hydrographs, false L3 rises to `2.2/yr` — re-tuning on local Indian CWC/state gauge data is required before field deployment.
-- **BOM & demo constraints:** Budget headroom is `₹214` (7 index-only prices and 7 local estimates in `docs/bom.csv`); Wokwi uses unencrypted public MQTT while production uses TLS + auth on A7670C.
+- **BOM & demo constraints:** Budget headroom is `₹283` (7 index-only prices and 7 local estimates in `docs/bom.csv`); Wokwi uses unencrypted public MQTT while production uses TLS + auth on A7670C.
