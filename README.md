@@ -62,8 +62,8 @@ python src/run_all.py
 
 | Path | Contents |
 |---|---|
-| [`docs/design_pack.pdf`](docs/design_pack.pdf) | Complete 15-section engineering design pack (system diagram, sensor/comms trades, BOM, power budget, pseudo-code, results, failure design, variants) |
-| [`docs/Flood_EWS_Presentation.pptx`](docs/Flood_EWS_Presentation.pptx) | 15-slide presentation for site engineers and review panel |
+| [`docs/design_pack.pdf`](docs/design_pack.pdf) | Complete 11-section engineering design report + appendices (system diagram, sensor/comms trades, BOM, power budget, algorithm, results, FMEA, variants) |
+| [`docs/Flood_EWS_Presentation.pptx`](docs/Flood_EWS_Presentation.pptx) | Concise 14-slide presentation for site engineers and review panel |
 | [`docs/bom.csv`](docs/bom.csv), [`power_budget.csv`](docs/power_budget.csv), [`yearly_cost.csv`](docs/yearly_cost.csv) | Verified Indian BOM (`₹24,717`), monsoon power scenarios, and annual opex (`₹3,823/yr` from yr 2) |
 | [`src/`](src/) | Simulation pipeline, river screening, fault injection, integer-mm state machine (`alert_logic.py`), Variant C (`tilt_sim.py`), parity & plots |
 | [`results/`](results/) | [`RESULTS.md`](results/RESULTS.md), event/false-alarm/fault/sensitivity CSVs (Runs A–E), 200-dpi PNG figures, parity report |

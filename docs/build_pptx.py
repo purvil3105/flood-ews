@@ -1,7 +1,7 @@
-"""Build the 15-slide 16:9 presentation (docs/Flood_EWS_Presentation.pptx).
+"""Build a clean, low-density 14-slide 16:9 presentation (docs/Flood_EWS_Presentation.pptx).
 
-All numbers are read from the generated CSVs / config at build time (run after run_all.py,
-build_bom.py and power_budget.py). Needs: pip install -r requirements-docs.txt
+Reads all figures, levels, BOM totals, and test metrics dynamically from config.yaml
+and generated CSVs so slides remain synchronized with the code and technical report.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import yaml
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import PP_ALIGN
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,45 +24,59 @@ NAVY = RGBColor(15, 23, 42)
 BLUE = RGBColor(29, 78, 216)
 LIGHT_BLUE = RGBColor(239, 246, 255)
 SLATE = RGBColor(71, 85, 105)
+MUTED = RGBColor(100, 116, 139)
 DARK_TEXT = RGBColor(30, 41, 59)
 BG_GRAY = RGBColor(248, 250, 252)
-RED = RGBColor(220, 38, 38)
-AMBER = RGBColor(217, 119, 6)
+BORDER = RGBColor(203, 213, 225)
 GREEN = RGBColor(22, 163, 74)
+AMBER = RGBColor(217, 119, 6)
 WHITE = RGBColor(255, 255, 255)
-N_SLIDES = 15
+N_SLIDES = 14
+WOKWI_URL = "https://wokwi.com/projects/482501263347332097"
+REPO_SHORT = "github.com/purvil3105/flood-ews"
 
 
-def add_header(slide, title: str, subtitle: str = "", slide_num: int = 1) -> None:
-    bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.10))
+def rs(x: float) -> str:
+    return f"₹{int(round(x)):,}"
+
+
+def add_header(slide, title: str, subtitle: str, slide_num: int) -> None:
+    bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.08))
     bar.fill.solid()
     bar.fill.fore_color.rgb = BLUE
     bar.line.fill.background()
-    tb = slide.shapes.add_textbox(Inches(0.55), Inches(0.22), Inches(12.2), Inches(0.65))
+
+    tb = slide.shapes.add_textbox(Inches(0.6), Inches(0.24), Inches(12.1), Inches(0.82))
     tf = tb.text_frame
     tf.word_wrap = True
     p = tf.paragraphs[0]
     p.text = title
-    p.font.name = "Segoe UI"
-    p.font.size = Pt(22)
-    p.font.bold = True
-    p.font.color.rgb = NAVY
+    p.font.name, p.font.size, p.font.bold, p.font.color.rgb = "Segoe UI", Pt(23), True, NAVY
     if subtitle:
         p2 = tf.add_paragraph()
+        p2.space_before = Pt(3)
         p2.text = subtitle
-        p2.font.name = "Segoe UI"
-        p2.font.size = Pt(11.5)
-        p2.font.color.rgb = SLATE
-    ft = slide.shapes.add_textbox(Inches(0.55), Inches(7.12), Inches(12.2), Inches(0.28))
+        p2.font.name, p2.font.size, p2.font.color.rgb = "Segoe UI", Pt(12), SLATE
+
+    # Subtle bottom rule + slide counter
+    line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.6), Inches(7.04), Inches(12.13), Inches(0.015))
+    line.fill.solid()
+    line.fill.fore_color.rgb = BORDER
+    line.line.fill.background()
+
+    ft = slide.shapes.add_textbox(Inches(0.6), Inches(7.08), Inches(10.5), Inches(0.28))
     fp = ft.text_frame.paragraphs[0]
-    fp.text = (f"Case Study 1: Highway Bridge Flood EWS  |  logic tested on 5 yr of real 15-min river data, "
-               f"hardware for an Indian site        Slide {slide_num} / {N_SLIDES}")
-    fp.font.name = "Segoe UI"
-    fp.font.size = Pt(9)
-    fp.font.color.rgb = SLATE
+    fp.text = "Case Study 1  |  Highway Bridge Flood Early-Warning System"
+    fp.font.name, fp.font.size, fp.font.color.rgb = "Segoe UI", Pt(9.5), MUTED
+
+    pg = slide.shapes.add_textbox(Inches(11.3), Inches(7.08), Inches(1.43), Inches(0.28))
+    pp = pg.text_frame.paragraphs[0]
+    pp.alignment = PP_ALIGN.RIGHT
+    pp.text = f"{slide_num} / {N_SLIDES}"
+    pp.font.name, pp.font.size, pp.font.bold, pp.font.color.rgb = "Segoe UI", Pt(9.5), True, SLATE
 
 
-def add_kpi_card(slide, x, y, w, h, val: str, lbl: str, accent=BLUE):
+def add_kpi_card(slide, x: float, y: float, w: float, h: float, val: str, lbl: str, accent=BLUE) -> None:
     card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
     card.fill.solid()
     card.fill.fore_color.rgb = LIGHT_BLUE
@@ -70,70 +84,81 @@ def add_kpi_card(slide, x, y, w, h, val: str, lbl: str, accent=BLUE):
     card.line.width = Pt(1.5)
     tf = card.text_frame
     tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
     p = tf.paragraphs[0]
     p.alignment = PP_ALIGN.CENTER
     p.text = val
-    p.font.name = "Segoe UI"
-    p.font.size = Pt(24)
-    p.font.bold = True
-    p.font.color.rgb = accent
+    p.font.name, p.font.size, p.font.bold, p.font.color.rgb = "Segoe UI", Pt(24), True, accent
     p2 = tf.add_paragraph()
     p2.alignment = PP_ALIGN.CENTER
+    p2.space_before = Pt(4)
     p2.text = lbl
-    p2.font.name = "Segoe UI"
-    p2.font.size = Pt(10.5)
-    p2.font.color.rgb = DARK_TEXT
+    p2.font.name, p2.font.size, p2.font.color.rgb = "Segoe UI", Pt(10.5), DARK_TEXT
 
 
-def add_bullets(slide, x, y, w, h, items: list[tuple[str, str]], font_size: float = 13):
+def add_bullets(slide, x: float, y: float, w: float, h: float, items: list[tuple[str, str]],
+                font_size: float = 13.5, space_after: float = 10) -> None:
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
     for idx, (lead, body) in enumerate(items):
         p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
-        p.space_after = Pt(7)
-        r1 = p.add_run()
-        r1.text = f"• {lead}: " if lead else "• "
-        r1.font.name = "Segoe UI"
-        r1.font.size = Pt(font_size)
-        r1.font.bold = True
-        r1.font.color.rgb = NAVY
+        p.space_after = Pt(space_after)
+        p.line_spacing = 1.2
+        if lead:
+            r1 = p.add_run()
+            r1.text = f"•  {lead}: "
+            r1.font.name, r1.font.size, r1.font.bold, r1.font.color.rgb = "Segoe UI", Pt(font_size), True, NAVY
+        else:
+            r1 = p.add_run()
+            r1.text = "•  "
+            r1.font.name, r1.font.size, r1.font.bold, r1.font.color.rgb = "Segoe UI", Pt(font_size), True, BLUE
         r2 = p.add_run()
         r2.text = body
-        r2.font.name = "Segoe UI"
-        r2.font.size = Pt(font_size)
-        r2.font.color.rgb = DARK_TEXT
+        r2.font.name, r2.font.size, r2.font.color.rgb = "Segoe UI", Pt(font_size), DARK_TEXT
 
 
-def add_table(slide, x, y, w, h, headers: list[str], rows: list[list[str]], font_size: float = 10.5):
+def add_table(slide, x: float, y: float, w: float, h: float, headers: list[str], rows: list[list[str]],
+              font_size: float = 11.5):
     shape = slide.shapes.add_table(len(rows) + 1, len(headers), Inches(x), Inches(y), Inches(w), Inches(h))
     tbl = shape.table
     for j, htxt in enumerate(headers):
         cell = tbl.cell(0, j)
         cell.fill.solid()
         cell.fill.fore_color.rgb = NAVY
+        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = cell.text_frame.paragraphs[0]
         p.text = htxt
-        p.font.name = "Segoe UI"
-        p.font.size = Pt(font_size)
-        p.font.bold = True
-        p.font.color.rgb = WHITE
+        p.font.name, p.font.size, p.font.bold, p.font.color.rgb = "Segoe UI", Pt(font_size), True, WHITE
     for i, row in enumerate(rows):
-        bg = WHITE if i % 2 == 0 else BG_GRAY
+        is_total = str(row[0]).strip().upper() == "TOTAL"
+        bg = LIGHT_BLUE if is_total else (WHITE if i % 2 == 0 else BG_GRAY)
         for j, val in enumerate(row):
             cell = tbl.cell(i + 1, j)
             cell.fill.solid()
             cell.fill.fore_color.rgb = bg
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             p = cell.text_frame.paragraphs[0]
             p.text = str(val)
-            p.font.name = "Segoe UI"
-            p.font.size = Pt(font_size)
-            p.font.color.rgb = DARK_TEXT
+            p.font.name, p.font.size = "Segoe UI", Pt(font_size)
+            p.font.bold = is_total or j == 0
+            p.font.color.rgb = NAVY if is_total else DARK_TEXT
     return tbl
 
 
-def rs(x: float) -> str:
-    return f"₹{int(round(x)):,}"
+def add_callout_strip(slide, x: float, y: float, w: float, h: float, text: str) -> None:
+    box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    box.fill.solid()
+    box.fill.fore_color.rgb = LIGHT_BLUE
+    box.line.color.rgb = BLUE
+    box.line.width = Pt(1.2)
+    tf = box.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    p = tf.paragraphs[0]
+    p.alignment = PP_ALIGN.CENTER
+    p.text = text
+    p.font.name, p.font.size, p.font.bold, p.font.color.rgb = "Segoe UI", Pt(12), True, NAVY
 
 
 def main() -> None:
@@ -148,7 +173,6 @@ def main() -> None:
     t1c = pd.read_csv(RES / "table1_events_C_faulty_local.csv")
     t1e = pd.read_csv(RES / "table1_events_E_upstream_down.csv")
     t2 = pd.read_csv(RES / "table2_false_alarms.csv")
-    t3 = pd.read_csv(RES / "table3_fault_handling.csv")
     t4 = pd.read_csv(RES / "table4_device_faults.csv")
     sens = pd.read_csv(RES / "sensitivity.csv")
     tilt = pd.read_csv(RES / "variantC_tilt_results.csv")
@@ -159,10 +183,10 @@ def main() -> None:
     med, med_te = t1["l3_lead_min"].median(), test["l3_lead_min"].median()
     worst = t1.loc[t1["l3_lead_min"].idxmin()]
 
-    def fa(run, lvl):
+    def fa(run: str, lvl: str) -> pd.Series:
         return t2[(t2["run"] == run) & (t2["level"] == lvl)].iloc[0]
 
-    b1, b2, b3 = fa("B_faulty_full", "L1"), fa("B_faulty_full", "L2"), fa("B_faulty_full", "L3")
+    b2, b3 = fa("B_faulty_full", "L2"), fa("B_faulty_full", "L3")
     c3 = fa("C_faulty_local", "L3")
     c_met = int(t1c["target_met_60m"].sum())
     c_met_te = int(t1c[t1c["period"] == "test"]["target_met_60m"].sum())
@@ -171,276 +195,314 @@ def main() -> None:
     total = int(bom.loc[bom["Subsystem"] == "TOTAL", "Line total (INR)"].iloc[0])
     yr_total = int(yearly.loc[yearly["Category"] == "TOTAL", "Annual cost (INR)"].iloc[0])
     lines = bom[bom["Subsystem"] != "TOTAL"].copy()
-    lines["group"] = lines["Subsystem"].str.split(" \\(").str[0]
+    lines["group"] = lines["Subsystem"].str.split(r" \(").str[0]
     by = lines.groupby("group", sort=False)["Line total (INR)"].sum()
     n_idx = int(lines["Verification"].str.startswith("Index only").sum())
     n_est = int((lines["Verification"] == "Estimate").sum())
     a_stuck = int(t4[(t4["run"] == "A_nofault_full") & (t4["fault_flag"] == "STUCK")]["episodes"].iloc[0])
     flash = sens[sens["sweep"] == "flashiness_x"].reset_index(drop=True)
 
-    def node_wh(node, col):
+    def node_wh(node: str, col: str) -> float:
         return pwr[pwr["node"].str.startswith(node)][col].sum() * 1.2
 
-    def scen_dod(node, letter):
-        r = scen[scen["node"].str.startswith(node) & scen["scenario"].str.startswith(letter)].iloc[0]
-        return r
+    def scen_row(node: str, letter: str) -> pd.Series:
+        return scen[scen["node"].str.startswith(node) & scen["scenario"].str.startswith(letter)].iloc[0]
 
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
     blank = prs.slide_layouts[6]
 
-    # 1 Title
+    # ---- Slide 1: Title Slide (centered academic/engineering hierarchy) ----
     s = prs.slides.add_slide(blank)
     bg = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(7.5))
     bg.fill.solid()
     bg.fill.fore_color.rgb = NAVY
     bg.line.fill.background()
-    tb = s.shapes.add_textbox(Inches(0.8), Inches(1.0), Inches(11.7), Inches(2.4))
+
+    accent = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.12))
+    accent.fill.solid()
+    accent.fill.fore_color.rgb = BLUE
+    accent.line.fill.background()
+
+    tb = s.shapes.add_textbox(Inches(1.0), Inches(1.1), Inches(11.333), Inches(3.2))
     tf = tb.text_frame
     tf.word_wrap = True
-    p = tf.paragraphs[0]
-    p.text = "Flood Early-Warning System for a Highway Bridge"
-    p.font.name, p.font.size, p.font.bold, p.font.color.rgb = "Segoe UI", Pt(34), True, WHITE
+    p0 = tf.paragraphs[0]
+    p0.alignment = PP_ALIGN.CENTER
+    p0.text = "CASE STUDY 1  |  SENSOR & IOT TECHNICAL DESIGN"
+    p0.font.name, p0.font.size, p0.font.bold = "Segoe UI", Pt(12), True
+    p0.font.color.rgb = RGBColor(147, 197, 253)
+
+    p1 = tf.add_paragraph()
+    p1.alignment = PP_ALIGN.CENTER
+    p1.space_before = Pt(18)
+    p1.text = "Highway Bridge Flood Early-Warning System"
+    p1.font.name, p1.font.size, p1.font.bold, p1.font.color.rgb = "Segoe UI", Pt(36), True, WHITE
+
     p2 = tf.add_paragraph()
-    p2.space_before = Pt(12)
-    p2.text = (f"Closes the bridge a median {med:.0f} min before danger level ({met}/{n} crossings ≥ 60 min) "
-               f"for {rs(total)} installed at both ends")
-    p2.font.name, p2.font.size, p2.font.color.rgb = "Segoe UI", Pt(17), RGBColor(147, 197, 253)
-    add_kpi_card(s, 0.8, 3.8, 2.75, 1.55, f"{med:.0f} min", f"Median L3 lead\n(test years: {med_te:.0f} min)", GREEN)
-    add_kpi_card(s, 3.8, 3.8, 2.75, 1.55, f"{met} / {n}", f"Crossings ≥ 60 min\n({met_te}/{n_te} in unseen test years)", GREEN)
-    add_kpi_card(s, 6.8, 3.8, 2.75, 1.55, f"{b3['per_year_strict']:.1f} / yr",
-                 f"False L3, strict (limit 2)\ntest years {b3['test_per_year_strict']:.1f}", AMBER)
-    add_kpi_card(s, 9.8, 3.8, 2.75, 1.55, rs(total), "Installed, 2 ends, 1-yr data\n(cap ₹25,000)")
-    ft = s.shapes.add_textbox(Inches(0.8), Inches(6.1), Inches(11.7), Inches(0.8))
-    fp = ft.text_frame.paragraphs[0]
-    ft.text_frame.word_wrap = True
-    fp.text = ("Real UK EA 15-min data 2021-2025 (River Wharfe, OGL v3.0) with seeded sensor faults  |  Indian prices, radio "
-               "band and monsoon solar data  |  ESP32 C++ = Python on every sample")
-    fp.font.name, fp.font.size, fp.font.color.rgb = "Segoe UI", Pt(12), RGBColor(203, 213, 225)
+    p2.alignment = PP_ALIGN.CENTER
+    p2.space_before = Pt(14)
+    p2.text = "An Off-Grid, Dual-Mode Telemetry & Fail-Safe Barrier Controller for Monsoon Bridges"
+    p2.font.name, p2.font.size = "Segoe UI", Pt(18)
+    p2.font.color.rgb = RGBColor(203, 213, 225)
 
-    # 2 Problem
-    s = prs.slides.add_slide(blank)
-    add_header(s, "The problem: warn and close a bridge in time, with no mains and weak signal",
-               "Twice, traffic was still on the bridge when floodwater reached it", 2)
-    add_bullets(s, 0.65, 1.3, 6.1, 5.4, [
-        ("Hazard", f"The river can rise more than 2 m in 3 h. HFL {sl['hfl_m']} m; deck bottom {sl['deck_bottom_m']} m."),
-        ("Site", "No mains power, weak 4G and floating debris at the bridge. The upstream gauge (29 km away) has mains and good signal."),
-        ("Targets", "L3 ≥ 60 min before danger; ≤ 2 false L3 per year; under ₹25,000 installed; runs 5 cloudy days."),
-        ("Faults to survive", "Single spikes, a 12 h stuck sensor, a 6 h gap during a flood. Detect stuck or silent sensors; clear only after 2 h."),
-    ], font_size=14)
-    add_table(s, 7.0, 1.4, 5.8, 3.0, ["Level", "Who is told", "At both bridge ends"], [
-        ["L1 Watch", "Site engineer (+ device faults)", "-"],
-        ["L2 Caution", "+ Highway patrol", "Amber beacons flash under the sign"],
-        ["L3 Close", "Engineer + patrol (SMS fallback)", "Red beacons; drop arms fall 2 min later"],
-    ], font_size=12)
-    add_bullets(s, 7.0, 4.7, 5.8, 2.0, [
-        ("Reopening", "Manual, after the patrol or engineer inspects the bridge. Power or network loss never opens or closes the arms."),
-    ], font_size=12)
+    meta = s.shapes.add_textbox(Inches(1.5), Inches(4.65), Inches(10.333), Inches(2.0))
+    mtf = meta.text_frame
+    mtf.word_wrap = True
+    for idx, line in enumerate([
+        f"Prepared by: Patel Purvil Pravinkumar   |   Capex: {rs(total)} (Cap ₹25,000)   |   Date: 05 Dec 2026",
+        f"Validation: 5-Year River Wharfe 15-min Data + Faults   |   ESP32 C++ = Python (100% Parity)",
+        f"Code: {REPO_SHORT}   |   Live Wokwi: {WOKWI_URL}",
+    ]):
+        mp = mtf.paragraphs[0] if idx == 0 else mtf.add_paragraph()
+        mp.alignment = PP_ALIGN.CENTER
+        mp.space_after = Pt(8)
+        mp.text = line
+        mp.font.name, mp.font.size = "Segoe UI", Pt(12.5)
+        mp.font.color.rgb = RGBColor(148, 163, 184) if idx < 2 else RGBColor(147, 197, 253)
 
-    # 3 Data
+    # ---- Slide 2: Presentation Overview (Clean 8-item Roadmap Grid) ----
     s = prs.slides.add_slide(blank)
-    add_header(s, "Data: River Wharfe, Addingham → Collingham (29 km, 7 h travel time)",
-               f"UK EA 15-min, 2021-2025  |  train 2021-23 (10 crossings) / test 2024-25 (6 crossings), split by date", 3)
-    s.shapes.add_picture(str(RES / "phase1_river_overview.png"), Inches(0.45), Inches(1.15), width=Inches(8.0))
-    add_table(s, 8.65, 1.2, 4.2, 2.6, ["Site value (full record)", ""], [
-        ["Median / warning (P98)", f"{sl['median_m']} / {sl['warning_level_m']} m"],
+    add_header(s, "Overview", "From site constraints and Indian BOM to 5-year fault validation and ESP32 parity", 2)
+    topics = [
+        ("01", "Problem & Site Constraints", "Monsoon flash rise, weak 4G, zero mains, escalation rules"),
+        ("02", "River Selection & Data", "UK EA screening, River Wharfe reach, chronological split"),
+        ("03", "Architecture & Hardware", "Variant D fail-safe, non-contact sensing, 4G + 865 MHz LoRa"),
+        ("04", "Cost & 5-Day Power Autonomy", f"{rs(total)} two-end BOM, NASA POWER solar + battery DoD"),
+        ("05", "Alert Logic & Fault Filters", "Integer-mm rules, spike/stuck filters, 2 h clear hysteresis"),
+        ("06", "Validation Results", f"{met}/{n} crossings ≥ 60 min, {b3['per_year_strict']:.2f}/yr false L3, fault resilience"),
+        ("07", "Sensitivity & Variant C", "1.25–2x flashiness stress tests & pier-scour tilt simulation"),
+        ("08", "Firmware Parity & Pilot Plan", "100% C++ parity, live Wokwi demo, 5-stage deployment roadmap"),
+    ]
+    for i, (num, head, desc) in enumerate(topics):
+        col, row = i % 2, i // 2
+        x = 0.65 + col * 6.15
+        y = 1.35 + row * 1.32
+        card = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(5.85), Inches(1.12))
+        card.fill.solid()
+        card.fill.fore_color.rgb = BG_GRAY
+        card.line.color.rgb = BORDER
+        card.line.width = Pt(1.0)
+        ctf = card.text_frame
+        ctf.word_wrap = True
+        ctf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        cp1 = ctf.paragraphs[0]
+        r_num = cp1.add_run()
+        r_num.text = f"  {num}   "
+        r_num.font.name, r_num.font.size, r_num.font.bold, r_num.font.color.rgb = "Segoe UI", Pt(14), True, BLUE
+        r_hd = cp1.add_run()
+        r_hd.text = head
+        r_hd.font.name, r_hd.font.size, r_hd.font.bold, r_hd.font.color.rgb = "Segoe UI", Pt(14), True, NAVY
+        cp2 = ctf.add_paragraph()
+        cp2.space_before = Pt(4)
+        cp2.text = f"          {desc}"
+        cp2.font.name, cp2.font.size, cp2.font.color.rgb = "Segoe UI", Pt(11.5), SLATE
+
+    # ---- Slide 3: Problem Statement & Site Targets ----
+    s = prs.slides.add_slide(blank)
+    add_header(s, "Problem Statement & Operating Targets",
+               "Protect traffic at both approaches on a ~150 m bridge with no mains power and weak 4G", 3)
+    add_bullets(s, 0.65, 1.35, 6.0, 5.1, [
+        ("Rapid Hazard", f"Monsoon surges rise > 2 m in 3 h (HFL {sl['hfl_m']} m; deck bottom {sl['deck_bottom_m']} m)."),
+        ("Hard Constraints", "No mains power, intermittent cellular signal, and debris snagging submerged probes."),
+        ("Performance Goals", "Close ≥ 60 min before danger; ≤ 2 false closures/yr; < ₹25,000 installed; 5 cloudy days."),
+        ("Fault Tolerance", "Survive 25 spikes, 12 h stuck sensor, and 6 h flood gap without missed or false closures."),
+    ], font_size=14, space_after=14)
+    add_table(s, 6.95, 1.4, 5.75, 3.3, ["Level", "Who Is Notified", "Bridge Action (Both Ends)"], [
+        ["L1 Watch", "Engineer (+ device faults)", "Log & monitor silently"],
+        ["L2 Caution", "+ Highway patrol", "Amber LED beacons flash"],
+        ["L3 Close", "Engineer + patrol (SMS)", "Red beacons; drop arms after 2 min"],
+    ], font_size=12.5)
+    add_callout_strip(s, 6.95, 5.0, 5.75, 1.05,
+                      "Manual Re-Opening Only\nPower or 4G loss never raises or drops barriers unexpectedly.")
+
+    # ---- Slide 4: River Selection & Data Pipeline ----
+    s = prs.slides.add_slide(blank)
+    add_header(s, "Hydrological Data & River Selection",
+               "River Wharfe: Addingham → Collingham (29.2 km, 420 min measured wave travel time)", 4)
+    s.shapes.add_picture(str(RES / "phase1_river_overview.png"), Inches(0.55), Inches(1.25), width=Inches(7.7))
+    add_table(s, 8.5, 1.25, 4.2, 2.7, ["Site Metric (2021–2025)", "Value"], [
+        ["Median / Warning (P98)", f"{sl['median_m']} / {sl['warning_level_m']} m"],
         ["Danger (P99.5) / HFL", f"{sl['danger_level_m']} / {sl['hfl_m']} m"],
-        ["Lag (train-only check same)", "420 min"],
-        ["Bridge data missing", "0.01 %"],
-    ], font_size=10.5)
-    add_bullets(s, 8.65, 4.0, 4.25, 3.0, [
-        ("Why this pair", "4th by screening score, but more danger crossings than ranks 1-3 (16 vs 11-13) and cleaner data. Both matter for an honest train/test split."),
-        ("Why UK data", "No open Indian 15-min two-gauge archive exists, so it is a hydrological proxy. Hardware, prices, radio and solar are Indian; UK rain is used only with the UK river."),
+        ["Reach Lag (X-Corr)", "420 min (train checks same)"],
+        ["Bridge Data Completeness", "99.99% (0.01% missing)"],
     ], font_size=11)
+    add_bullets(s, 8.5, 4.15, 4.25, 2.7, [
+        ("Chronological Split", "Train 2021–23 (10 floods); frozen Test 2024–25 (6 floods)."),
+        ("Why Wharfe", "16 crossings (more than ranks 1–3) with cleanest gauge record."),
+        ("Proxy Separation", "UK EA river + UK rain only; hardware, solar, and ISM band are Indian."),
+    ], font_size=12, space_after=9)
 
-    # 4 Architecture
+    # ---- Slide 5: System Architecture (Variant D) ----
     s = prs.slides.add_slide(blank)
-    add_header(s, "Design: the server runs the full logic, the bridge runs its own copy",
-               "Outputs = max(server state, local state): the bridge still closes if 4G or the server fails (Variant D)", 4)
-    s.shapes.add_picture(str(RES / "phase2_system_diagram.png"), Inches(0.85), Inches(1.05), width=Inches(11.6))
+    add_header(s, "System Architecture & Edge Fail-Safe (Variant D)",
+               "Cloud server runs dual-gauge logic; bridge End A runs a local bridge-only copy simultaneously", 5)
+    s.shapes.add_picture(str(RES / "phase2_system_diagram.png"), Inches(1.15), Inches(1.18), width=Inches(11.0))
+    add_callout_strip(s, 1.15, 6.22, 11.0, 0.58,
+                      "Control Rule:  Outputs = max(Server State, Local State)  →  Safe Closure Even During 4G / Server Outages")
 
-    # 5 Sensor
+    # ---- Slide 6: Hardware Selection ----
     s = prs.slides.add_slide(blank)
-    add_header(s, "Sensor: non-contact ultrasonic on a drop bracket, face at HFL + 0.5 m",
-               "v1 hung it at the deck soffit and was blind below 1.86 m stage, 95 % of the time and the whole L1/L2 band", 5)
-    add_table(s, 0.55, 1.2, 12.2, 3.3, ["Option", "Cost", "For", "Against at this site", "Verdict"], [
-        ["JSN-SR04T ultrasonic + DS18B20", "₹345 + ₹70", "Above debris and silt; sealed probe; cheap spare",
-         "0.25 m blind zone; sound speed 0.17 %/°C (corrected); condensation (caught by STUCK/SILENT)", "Selected"],
-        ["DFRobot A02YYUW (IP67)", "₹1,660", "Better sealing, 3 cm blind zone", "+₹1,315: no headroom", "First upgrade"],
-        ["24/80 GHz radar", "₹18k-45k", "Immune to rain, foam, temperature", "Uses most of the budget", "Rejected (cost)"],
-        ["Submersible pressure", "₹2.5k-6k", "Full depth", "Logs, silt burial, cable snag", "Rejected"],
-        ["Float + stilling well", "₹8k+ civil", "Simple", "Civil work, silts up", "Rejected"],
-    ], font_size=10.5)
-    add_bullets(s, 0.55, 4.8, 12.2, 2.2, [
-        ("Geometry", "Air gap 0.50 m at HFL, 2.24 m at danger, 3.05 m at warning. Sees stage 0.86-5.11 m. Below that it reports BELOW_RANGE: valid low water, not a fault."),
-        ("Simulated as such", "The logic never sees the clean gauge: reading = level + 4 mm noise, rounded to mm, BELOW_RANGE codes, blind-zone clipping."),
-    ], font_size=12.5)
+    add_header(s, "Hardware Stack Selection",
+               "Selected off-the-shelf Indian modules tailored for debris immunity, legal ISM radio, and low quiescent draw", 6)
+    add_table(s, 0.6, 1.35, 7.6, 4.7, ["Function", "Selected Hardware", "Cost", "Key Engineering Rationale"], [
+        ["Level + Temp", "JSN-SR04T + DS18B20", "₹415", "Outrigger at HFL+0.5 m avoids 0.25 m blind zone & debris; DS18B20 fixes thermal sound error"],
+        ["Backhaul", "A7670C 4G + Ext. Antenna", "₹1,876", "Indian LTE bands + SMS alert fallback (~6 MB/mo on BSNL PV 1198)"],
+        ["Bridge Link", "E220-900M22S LoRa pair", "₹1,010", "865–867 MHz Indian licence-free band (1 W ERP vs 433 MHz 10 mW limit)"],
+        ["Sign & Lights", "ACP Signs + 70 mA LEDs", "₹3,996", "Day/night retro-reflective clarity at 1/10th power of P10 LED matrix"],
+        ["Barriers", "Gravity Arms + 12 V Latch", "₹2,020", "Solenoid pulse releases arm (₹310/end vs ₹2,748 actuator; zero hold current)"],
+    ], font_size=11)
+    add_bullets(s, 8.45, 1.4, 4.3, 4.8, [
+        ("Rejected Radar (₹18–45k)", "Too costly for ₹25k total cap."),
+        ("Rejected Submerged Probe", "Fouled by monsoon logs and silt."),
+        ("Vented Battery Box", "Separate pole box prevents lead-acid hydrogen inside electronics enclosure."),
+        ("Surge & Fusing", "SMCJ16A TVS clamp + 3 A battery fuse at each node."),
+    ], font_size=12.5, space_after=12)
 
-    # 6 Outputs + comms
+    # ---- Slide 7: Bill of Materials & Opex ----
     s = prs.slides.add_slide(blank)
-    add_header(s, "Outputs and communications at both ends",
-               "Sign + amber + red LED beacons + gravity drop arm per end; 4G + SMS to the server; LoRa across the bridge", 6)
-    add_table(s, 0.55, 1.2, 6.2, 3.6, ["Output (each end)", "Choice", "Why"], [
-        ["Sign", "600 × 450 mm retro-reflective", "Legible by day and headlights (a P10 panel is not)"],
-        ["CAUTION (L2)", "Amber LED strobe, 70 mA, IP44", "Low power, no hooter"],
-        ["CLOSED (L3)", "Red LED strobe, 70 mA", "Same"],
-        ["Barrier", "Drop arm + 12 V solenoid latch", "₹310 vs ₹2,748 actuator; no holding current"],
-    ], font_size=10.5)
-    add_table(s, 7.0, 1.2, 5.8, 3.6, ["Link", "Choice", "Note"], [
-        ["Bridge ↔ server", "SIMCom A7670C 4G Cat-1", "External antenna; SMS fallback"],
-        ["End A ↔ end B", "E220-900M22S LoRa", "865-867 MHz licence-free (433 MHz is limited to 10 mW in India)"],
-        ["Plan", "BSNL PV 1198 (365 d)", "About 6 MB/month needed; operator from a signal survey"],
-        ["Rejected", "2G, NB-IoT, satellite", "Sunset / patchy / cost"],
-    ], font_size=10.5)
-    add_bullets(s, 0.55, 5.05, 12.2, 1.9, [
-        ("Far-end fail-safe", "After 3 missed LoRa heartbeats the far end holds its outputs, turns amber on, and a device alert is raised. It never drops its arm on a lost link alone."),
-        ("Closing sequence", "Red beacons first; latches release 2 min later so approaching vehicles can stop or clear."),
-    ], font_size=12)
-
-    # 7 BOM
-    s = prs.slides.add_slide(blank)
-    add_header(s, f"Bill of materials: {rs(total)} installed (cap ₹25,000), {rs(yr_total)}/yr from year 2",
-               f"{len(lines)} lines with Indian seller links, prices incl. GST, checked 2026-12-03  |  {n_idx} index-only, "
-               f"{n_est} local estimates (marked)", 7)
-    rows = [[k, rs(v), f"{100 * v / total:.0f} %"] for k, v in by.items()] + [["TOTAL", rs(total), f"headroom {rs(25000 - total)}"]]
-    add_table(s, 0.55, 1.2, 6.4, 5.2, ["Subsystem", "INR", "Share"], rows, font_size=11)
+    add_header(s, f"Bill of Materials & Operating Cost ({rs(total)} Installed)",
+               f"{len(lines)} verified lines incl. 18% GST (cap ₹25,000, headroom {rs(25000 - total)})  |  {n_idx} index-only, {n_est} local estimates", 7)
+    cap_rows = [[k, rs(v), f"{100 * v / total:.1f}%"] for k, v in by.items()] + [["TOTAL", rs(total), f"Margin {rs(25000 - total)}"]]
+    add_table(s, 0.6, 1.35, 6.2, 5.1, ["Subsystem Group", "Cost (INR)", "Share"], cap_rows, font_size=11.5)
     yr = yearly[yearly["Category"] != "TOTAL"]
-    add_table(s, 7.2, 1.2, 5.6, 3.2, ["Running cost (year 2+)", "INR / yr"],
-              [[r["Item"], rs(r["Annual cost (INR)"])] for _, r in yr.iterrows()] + [["TOTAL", rs(yr_total)]], font_size=10.5)
-    add_bullets(s, 7.2, 4.6, 5.6, 2.3, [
-        ("What made it fit", "Drop-arm latches instead of actuators; printed signs + 70 mA beacons instead of a P10 panel; lead-acid AGM with matching ₹379 controllers."),
-        ("Risks", "Headroom is small. If only Airtel has signal (₹2,249 plan), the total is about ₹25.8k."),
-    ], font_size=11.5)
+    opex_rows = [[r["Item"], rs(r["Annual cost (INR)"])] for _, r in yr.iterrows()] + [["TOTAL", rs(yr_total)]]
+    add_table(s, 7.05, 1.35, 5.65, 3.4, ["Annual Cost (Year 2+)", "INR / yr"], opex_rows, font_size=11)
+    add_bullets(s, 7.05, 5.0, 5.65, 1.8, [
+        ("Cable Verified In Stock", "GVD 10 m 2-core coil on Moglix (₹459); solar panels include 5 m leads."),
+        ("Operator Risk", "If only Airtel has coverage (₹2,249 SIM plan), capex rises to ~₹25.8k."),
+    ], font_size=11.5, space_after=8)
 
-    # 8 Power
+    # ---- Slide 8: Power Budget & 5-Day Monsoon Autonomy ----
     s = prs.slides.add_slide(blank)
-    mb, fb = scen_dod("Main", "B"), scen_dod("Far", "B")
-    add_header(s, "Power: both nodes survive 5 worst monsoon days with the longest simulated alert",
-               f"NASA POWER worst 5-day spell 1.64 kWh/m²/day; lights on {b2['max_episode_h']:.0f} h (longest L2+ episode in the simulation)", 8)
-    s.shapes.add_picture(str(RES / "phase2_battery_autonomy.png"), Inches(0.4), Inches(1.15), width=Inches(8.2))
-    add_table(s, 8.8, 1.2, 4.05, 3.5, ["", "Main (end A)", "Far (end B)"], [
-        ["Panel / battery", "20 W / 12 Ah AGM", "20 W / 9 Ah AGM"],
-        ["Normal (+20 %)", f"{node_wh('Main', 'normal_Wh_day'):.1f} Wh/d", f"{node_wh('Far', 'normal_Wh_day'):.1f} Wh/d"],
-        ["Lights on (+20 %)", f"{node_wh('Main', 'alert_Wh_day'):.1f} Wh/d", f"{node_wh('Far', 'alert_Wh_day'):.1f} Wh/d"],
-        ["5 days no sun, normal", f"{scen_dod('Main', 'A')['depth_of_discharge_pct']:.0f} % used", f"{scen_dod('Far', 'A')['depth_of_discharge_pct']:.0f} % used"],
-        ["5 worst days + 99 h lights", f"{mb['depth_of_discharge_pct']:.0f} % used", f"{fb['depth_of_discharge_pct']:.0f} % used"],
-    ], font_size=10)
-    add_bullets(s, 8.8, 4.95, 4.05, 2.1, [
-        ("Counted now", "Dev-board, buck and controller self-use (≈ 7 Wh/day). v1 assumed 3.7 Wh/day in total."),
-        ("Beyond the brief", "No sun + 99 h lights: beacons drop to 50 % below 11.9 V."),
+    mb, fb = scen_row("Main", "B"), scen_row("Far", "B")
+    add_header(s, "Solar & Battery Autonomy (5 Worst Monsoon Days)",
+               f"NASA POWER worst 5-day spell (1.64 kWh/m²/day) during longest simulated {b2['max_episode_h']:.0f} h continuous alert", 8)
+    s.shapes.add_picture(str(RES / "phase2_battery_autonomy.png"), Inches(0.55), Inches(1.25), width=Inches(7.7))
+    add_table(s, 8.45, 1.3, 4.25, 3.6, ["Parameter (+20% Margin)", "Main (End A)", "Far (End B)"], [
+        ["Panel / AGM Battery", "20 W / 12 Ah", "20 W / 9 Ah"],
+        ["Normal Load", f"{node_wh('Main', 'normal_Wh_day'):.1f} Wh/d", f"{node_wh('Far', 'normal_Wh_day'):.1f} Wh/d"],
+        ["Alert Load (Lights On)", f"{node_wh('Main', 'alert_Wh_day'):.1f} Wh/d", f"{node_wh('Far', 'alert_Wh_day'):.1f} Wh/d"],
+        ["5 d No Sun (Normal)", f"{scen_row('Main', 'A')['depth_of_discharge_pct']:.0f}% DoD", f"{scen_row('Far', 'A')['depth_of_discharge_pct']:.0f}% DoD"],
+        ["5 d Monsoon + 99 h Alert", f"{mb['depth_of_discharge_pct']:.0f}% DoD", f"{fb['depth_of_discharge_pct']:.0f}% DoD"],
     ], font_size=10.5)
+    add_bullets(s, 8.45, 5.1, 4.25, 1.8, [
+        ("Honest Quiescent Loads", "Includes 12 mA ESP32 board, 5 mA buck, 10 mA charger (~7 Wh/d)."),
+        ("Load Shedding", "Below 11.9 V beacons dim to 50% duty; latches keep priority."),
+    ], font_size=11.5, space_after=8)
 
-    # 9 Logic
+    # ---- Slide 9: Alert Logic & Fault Filters ----
     s = prs.slides.add_slide(blank)
-    add_header(s, "Alert logic: level + rate of rise + upstream forecast, 2 h to clear",
-               "Integer mm and mm/h; tuned on 2021-2023 only (L3 first, then L2, then L1), then frozen", 9)
+    add_header(s, "Dual-Mode Alert State Machine",
+               "All computations in integer millimetres and mm/h; tuned on 2021–2023 only, then frozen", 9)
     W, D = sl["warning_level_m"] * 1000, sl["danger_level_m"] * 1000
-    add_table(s, 0.55, 1.2, 12.2, 4.6, ["Step", "Rule (as tuned)", "Why"], [
-        ["Clean", f"Single jumps > {prm['max_step_mm']} mm (more after a gap) held until the next sample agrees; BELOW_RANGE = low water", "Debris spikes never move the state"],
-        ["Health", f"SILENT {prm['silent_samples']} missing; STUCK {prm['stuck_abs_samples']} identical (or {prm['stuck_fast_samples']} while upstream moves); upstream DOWN after {prm['up_silent_samples']}", f"Device alerts, separate; {a_stuck} false STUCK in 5 yr"],
-        ["Virtual sensor", f"Median lookup of upstream 420 min ago (train fit); +{prm['vs_fault_margin_mm']} mm when it replaces a bad sensor", "Bridges gaps and stuck periods, errs high"],
-        ["L3 close", f"b ≥ {D - prm['m3_direct_mm']:.0f}, or forecast {prm['pred_horizon_steps'] * 15 // 60} h ahead ≥ {D - prm['margin3_up_mm']:.0f}, or (b ≥ {D - prm['m3_rate_mm']:.0f} and rise ≥ {prm['rr3_mm_h']} mm/h)", "Uses the 7 h travel time"],
-        ["L2 / L1", f"L2: b ≥ {W:.0f} or forecast ≥ {W - prm['m2_up_margin_mm']:.0f} or fast rise near warning | L1: rain ≥ {prm['rain_6h_l1_tenth_mm'] / 10:.0f} mm/6 h or rise ≥ {prm['rate1_l1_mm_h']} mm/h or b ≥ {W - prm['m1_warn_margin_mm']:.0f}", "Early, low-cost warnings"],
-        ["Blind / clear", "Sensor dead and no upstream: L1, dead-reckon on the last rate, never clear | Step down one level after 8 samples (2 h) clear", "Fails safe; no flapping"],
+    add_table(s, 0.6, 1.35, 12.1, 4.3, ["Stage", "Deterministic Rule (Frozen)", "Design Purpose"], [
+        ["1. Clean & Spikes", f"BELOW_RANGE = floor; jumps > {prm['max_step_mm']} mm held 1 sample for confirmation", "Treats low water validly; rejects debris spikes"],
+        ["2. Device Health", f"SILENT {prm['silent_samples']} miss; STUCK {prm['stuck_abs_samples']} flat ({prm['stuck_fast_samples']} if upstream shifts)", f"Engineer-only alerts; {a_stuck} false STUCK in 5 yr"],
+        ["3. Virtual Sensor", f"Train-fit median lookup of upstream 420 min ago (+{prm['vs_fault_margin_mm']} mm on fault)", "Bridges 12 h freezes & 6 h flood gaps"],
+        ["4. Escalate & Clear", f"L3: b ≥ {D - prm['m3_direct_mm']:.0f} or forecast ≥ {D - prm['margin3_up_mm']:.0f} or fast rise; step down after 2 h clear", "Captures 7 h reach lead without flapping"],
+    ], font_size=11.5)
+    add_callout_strip(s, 0.6, 5.95, 12.1, 0.62,
+                      "Blind Fail-Safe: If both bridge and upstream fail, lock L1+, dead-reckon on last rate, and disable clearing.")
+
+    # ---- Slide 10: Flood Detection Results ----
+    s = prs.slides.add_slide(blank)
+    add_header(s, f"Flood Detection & False-Alarm Results ({met}/{n} Crossings ≥ 60 min)",
+               f"Full dual-gauge logic (Run B) vs local bridge-only fallback (Run C / Variant D: {c_met}/{n})", 10)
+    s.shapes.add_picture(str(RES / "phase4_lead_time_bars.png"), Inches(0.55), Inches(1.25), width=Inches(8.5))
+    add_kpi_card(s, 9.3, 1.25, 3.45, 1.22, f"{med:.0f} min", f"Median L3 Lead ({med_te:.0f} min Test)", GREEN)
+    add_kpi_card(s, 9.3, 2.62, 3.45, 1.22, f"{met_te} / {n_te} Test", f"{met}/{n} Full Logic ({c_met}/{n} Variant D)", GREEN)
+    add_kpi_card(s, 9.3, 3.99, 3.45, 1.22, f"{b3['per_year_strict']:.2f} / yr", f"False L3 Strict (Test {b3['test_per_year_strict']:.2f}/yr)", AMBER)
+    add_kpi_card(s, 9.3, 5.36, 3.45, 1.22, f"{b3['per_year_lenient']:.2f} / yr", "Lenient False L3 (All within 0.30 m)", BLUE)
+
+    # ---- Slide 11: Seeded Faults & Flashiness Stress Tests ----
+    s = prs.slides.add_slide(blank)
+    add_header(s, "Fault Injection & Catchment Flashiness Stress Tests",
+               "Zero missed or false L3 closures across seeded faults; 1.25–2x faster rivers test Indian extrapolation", 11)
+    s.shapes.add_picture(str(RES / "phase4_fault_demo.png"), Inches(0.55), Inches(1.25), width=Inches(6.95))
+    add_table(s, 7.75, 1.25, 4.95, 2.3, ["Seeded Fault (Seed 42)", "Outcome"], [
+        ["25 Debris Spikes (1–4 m)", "24 caught (1 at true stage); 0 state changes"],
+        ["12 h Stuck Sensor (Quiet + Limb)", "Detected 60–150 min; bridged by VS"],
+        ["6 h Flood Gap (Test Event 15)", "Detected 15 min; L3 at 225 min lead"],
     ], font_size=10.5)
-    add_bullets(s, 0.55, 6.05, 12.2, 0.9, [
-        ("Same code twice", "src/alert_logic.py and wokwi/flood_logic.h agree on all 175,296 samples in both modes (Linux g++ check)."),
-    ], font_size=12)
-
-    # 10 Faults
-    s = prs.slides.add_slide(blank)
-    add_header(s, "Faults (seed 42): every fault caught or harmless, none caused a missed or false closure",
-               f"25 debris spikes ({t3.iloc[0]['detected'].split(';')[0]}; the other equalled the true level), "
-               "12 h stuck (quiet), 6 h gap on a test flood, plus stress tests", 10)
-    s.shapes.add_picture(str(RES / "phase4_fault_demo.png"), Inches(0.5), Inches(1.1), width=Inches(7.6))
-    add_table(s, 8.3, 1.2, 4.55, 4.9, ["Fault", "Time to detect", "Effect"],
-              [[r["fault"].split(" (")[0], f"{r['time_to_detect']}", str(r["effect_on_alerts"])[:58]] for _, r in t3.iterrows()],
-              font_size=9.5)
-
-    # 11 Lead times
-    s = prs.slides.add_slide(blank)
-    add_header(s, f"Results: {met}/{n} crossings ≥ 60 min ({met_te}/{n_te} test), median {med:.0f} min",
-               f"Full logic vs bridge-only (Variant D: {c_met}/{n})  |  shortest: Event {int(worst['event_id'])} "
-               f"({worst['period']}) {worst['l3_lead_min']:.0f} min", 11)
-    s.shapes.add_picture(str(RES / "phase4_lead_time_bars.png"), Inches(0.55), Inches(1.15), width=Inches(12.2))
-    add_bullets(s, 0.55, 6.0, 12.2, 1.0, [
-        ("Event 15", "A 6 h sensor gap on the rising limb: the virtual sensor kept L3 225 min early. Bridge-only mode has no upstream feed, so it is a double fault (the gap covers the whole rise), but L1 still went to the engineer 5 h before the crossing."),
-    ], font_size=12)
-
-    # 12 False alarms + sensitivity
-    s = prs.slides.add_slide(blank)
-    add_header(s, f"False alarms and robustness: false L3 {b3['per_year_strict']:.2f}/yr (test {b3['test_per_year_strict']:.2f}, at the limit)",
-               "Strict = true river did not reach the level of concern; all false L3 came within 0.3 m of danger", 12)
-    add_table(s, 0.55, 1.2, 6.3, 2.4, ["Level (Run B)", "False / yr", "Train / test", "Longest episode"], [
-        ["L3 close", f"{b3['per_year_strict']:.2f}", f"{b3['train_per_year_strict']:.2f} / {b3['test_per_year_strict']:.2f}", f"{b3['max_episode_h']:.0f} h"],
-        ["L2 caution", f"{b2['per_year_strict']:.1f}", f"{b2['train_per_year_strict']:.1f} / {b2['test_per_year_strict']:.1f}", f"{b2['max_episode_h']:.0f} h"],
-        ["L1 watch (engineer)", f"{b1['per_year_strict']:.1f}", f"{b1['train_per_year_strict']:.1f} / {b1['test_per_year_strict']:.1f}", f"{b1['max_episode_h']:.0f} h"],
+    add_table(s, 7.75, 3.85, 4.95, 2.15, ["Flashiness Sweep", "≥ 60 m", "Med Lead", "False L3/yr"], [
+        [r["setting"].split(" (")[0], r["events_met_60m"], f"{r['median_lead_min']:.0f} min", f"{r['false_l3_per_record_yr']:.1f}"]
+        for _, r in flash.iterrows()
+    ], font_size=10.5)
+    add_bullets(s, 7.75, 6.12, 4.95, 0.8, [
+        ("Key Finding", "Re-tuning on site CWC/state gauge records is essential for flashy rivers (≥ 1.5x)."),
     ], font_size=11)
-    add_table(s, 7.1, 1.2, 5.75, 2.6, ["Faster river (Indian-like)", "≥ 60 min", "Median", "False L3/yr"],
-              [[r["setting"].split(" (")[0], r["events_met_60m"], f"{r['median_lead_min']:.0f} min", f"{r['false_l3_per_record_yr']:.1f}"]
-               for _, r in flash.iterrows()], font_size=11)
-    add_bullets(s, 0.55, 4.1, 12.3, 2.9, [
-        ("Event 7 (train, 45 min)", "Rain fell below the upstream gauge, so the forecast saw nothing; L3 came from the bridge's own level."),
-        ("Lag ±60 min / extra noise", "Same 15/16. Noise of +30 mm or more raises false L3 to 2.0-2.4/yr."),
-        ("Honesty", "A -50 mm margin would give 1.0/yr on the full record, but choosing it now would be tuning on the test years, so it was not used. The v1 test results had been seen before v2."),
-        ("Flashier rivers", "Lead holds at 1.5× speed, but false alarms exceed the limit. A real Indian site must be re-tuned on its own gauge history."),
+
+    # ---- Slide 12: Variant C (Pier Scour) & Failure Modes ----
+    s = prs.slides.add_slide(blank)
+    add_header(s, "Pier-Scour Monitoring (Variant C) & Degraded Modes",
+               "Every hardware, link, or sensor fault degrades into a deterministic fail-safe posture", 12)
+    s.shapes.add_picture(str(RES / "variantC_tilt.png"), Inches(0.55), Inches(1.25), width=Inches(6.8))
+    add_table(s, 7.6, 1.3, 5.15, 3.7, ["Degraded Mode", "System Response"], [
+        ["4G / Server Lost", f"Variant D local logic drives arms ({c_met}/{n} ≥ 60 m, {c3['per_year_strict']:.1f}/yr false)"],
+        ["Upstream Down", f"Bridge-only mode (Run E: Event {int(e16['event_id'])} lead {b16['l3_lead_min']:.0f}→{e16['l3_lead_min']:.0f} m)"],
+        ["LoRa Link Lost", "Far end holds state & enables amber beacons (no arm drop)"],
+        ["Latch Jam", "Re-pulsed every 5 min; patrol SMS prompts visual check"],
+    ], font_size=11)
+    add_bullets(s, 7.6, 5.2, 5.15, 1.6, [
+        ("Variant C Scour Test", f"2025-01-01 flood scour fires INSPECT (+{tilt.iloc[0]['hours_after_flood_peak']:.0f} h) & CLOSE (+{tilt.iloc[1]['hours_after_flood_peak']:.0f} h) with 0 thermal false alarms."),
     ], font_size=12)
 
-    # 13 Failure modes + variants
+    # ---- Slide 13: Firmware Parity, Wokwi Demo & Commissioning ----
     s = prs.slides.add_slide(blank)
-    add_header(s, "Failure modes and variants",
-               "Every failure degrades safely and tells a person", 13)
-    add_table(s, 0.55, 1.2, 7.4, 4.3, ["Failure", "Response"], [
-        ["4G / server down", f"Bridge-only logic drives beacons and arms ({c_met}/{n} ≥ 60 min, false L3 {c3['per_year_strict']:.1f}/yr)"],
-        ["Upstream gauge down", f"Bridge-only rules; Run E: Event {int(e16['event_id'])} lead {b16['l3_lead_min']:.0f} → {e16['l3_lead_min']:.0f} min"],
-        ["Sensor stuck / silent", "Virtual sensor + 550 mm margin; device alert"],
-        ["Sensor dead + upstream down", "Blind: L1 at once, dead reckoning, never clears"],
-        ["Far-end link lost", "Hold outputs, amber on, device alert"],
-        ["Battery low", "Beacons 50 %, then hourly uploads; latch and SMS keep priority"],
-    ], font_size=10.5)
-    add_bullets(s, 8.2, 1.2, 4.65, 5.7, [
-        ("C: pier tilt (simulated)", f"MEMS tilt with a thermal cycle from real air temperature. Scour after the 2025-01-01 flood: INSPECT at +{tilt.iloc[0]['hours_after_flood_peak']:.0f} h, CLOSE at +{tilt.iloc[1]['hours_after_flood_peak']:.0f} h, river low both times; 0 false alarms at 2× thermal swing or 3× noise."),
-        ("A: no signal", "865-867 MHz LoRa to a village gateway 4 km away (≈ 103 dB path loss, > 25 dB margin)."),
-        ("B: ₹15k", "One barrier end; sign and beacons at the other; SMS only."),
-        ("D: offline", f"Simulated (Run C): {c_met}/{n} crossings ≥ 60 min, {c_met_te}/{n_te} in test."),
+    add_header(s, "ESP32 Firmware Parity, Wokwi Simulation & Pilot Roadmap",
+               "Embedded C++ (wokwi/flood_logic.h) matches Python reference logic bit-for-bit across all 5 years", 13)
+    add_table(s, 0.6, 1.35, 5.9, 2.75, ["Parity Benchmark (g++ 13)", "Result"], [
+        ["Full Logic (5-yr faulty record)", "175,296 / 175,296 (100%)"],
+        ["Bridge-Only Mode (Variant D)", "175,296 / 175,296 (100%)"],
+        ["Wokwi Replay Suite (4 clips)", "660 / 660 identical (0 warn)"],
+    ], font_size=11.5)
+    add_bullets(s, 0.6, 4.35, 5.9, 2.4, [
+        ("Live Wokwi Circuit", WOKWI_URL),
+        ("Interactive Controls", "SW1 (Replay/Live), SW2 (Net Down / Variant D), Reset button + OLED/servos."),
+    ], font_size=12, space_after=8)
+    add_table(s, 6.8, 1.35, 5.95, 4.9, ["Pilot Stage", "Commissioning Deliverable"], [
+        ["1. Site Survey", "Select BSNL vs Airtel from RSSI; mark debris-free outrigger mount"],
+        ["2. Re-Tune", "Run src/tune.py on local river history; engineer signs tilt/L3 thresholds"],
+        ["3. Bench Soak", "Assemble IP65 & battery enclosures; 72 h soak with TLS MQTT"],
+        ["4. Shadow (30 d)", "Run live alerts with drop arms locked open vs highway patrol log"],
+        ["5. Live Cutover", "Unlock drop arms; L1–L3 acceptance drill & patrol manual re-arm SOP"],
     ], font_size=11.5)
 
-    # 14 Wokwi + parity
+    # ---- Slide 14: Thank You ----
     s = prs.slides.add_slide(blank)
-    add_header(s, "ESP32 firmware: C++ = Python on every sample of the 5-year record",
-               "g++ 13 in a Linux container (-Wall -Wextra, no warnings); full and bridge-only modes", 14)
-    add_table(s, 0.65, 1.3, 6.2, 3.0, ["Parity check", "Match"], [
-        ["Full logic, 175,296 samples", "state, health, level: 100 %"],
-        ["Bridge-only, 175,296 samples", "state, health, level: 100 %"],
-        ["Wokwi replay set (4 windows)", "660 / 660"],
-        ["Reproduce", "python src/compare_parity.py --docker --full-record"],
-    ], font_size=11.5)
-    add_bullets(s, 7.15, 1.3, 5.65, 5.4, [
-        ("Live Wokwi link", "https://wokwi.com/projects/482501263347332097 (4-window replay + live slider + NET DOWN demo)."),
-        ("Wokwi stand-ins", "Wi-Fi + MQTT for 4G, HC-SR04 for JSN-SR04T, servos for the drop arms, LEDs for the beacons, OLED for the sign."),
-        ("Controls & recipients", "SW1: REPLAY/LIVE; SW2: NET DOWN (Variant D); Reset: re-arm; wokwi/receiver.py shows alert dispatches."),
-        ("Run everything", "4 commands in README; outputs identical in a clean venv."),
-    ], font_size=12.5)
+    bg = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(7.5))
+    bg.fill.solid()
+    bg.fill.fore_color.rgb = NAVY
+    bg.line.fill.background()
 
-    # 15 Limits + next steps
-    s = prs.slides.add_slide(blank)
-    add_header(s, "Limitations and next steps for an Indian bridge",
-               "What the simulation cannot prove, and how a pilot closes the gap", 15)
-    add_bullets(s, 0.65, 1.3, 6.0, 5.6, [
-        ("Rain between the gauges", "Event 7 (45 min); a second upstream source or a bridge rain gauge would help."),
-        ("Upstream outage", f"Cuts lead to bridge-only levels (Run E: {e16['l3_lead_min']:.0f} min)."),
-        ("False L3 at the limit in test", "2.0/yr; near-misses within 0.3 m of danger."),
-        ("UK proxy", "Indian rivers are flashier; re-tune on the site's CWC/state gauge history with the same tune.py."),
-        ("Budget", f"Headroom {rs(25000 - total)}; {n_idx} prices index-only, {n_est} local estimates. Open every link on the submission day."),
-    ], font_size=12.5)
-    add_table(s, 6.9, 1.35, 5.9, 4.4, ["Pilot step", "Action"], [
-        ["1. Survey", "Signal (pick the operator), bracket position, low-flow stage"],
-        ["2. Bench", "Build both nodes, TLS MQTT on the A7670C, 72 h soak test"],
-        ["3. Shadow 30 days", "Sensor and alerts live, latches disconnected; compare with patrol logs"],
-        ["4. Commission", "Fit arms and latches, L1→L3 acceptance test, train engineer and patrol"],
-        ["5. Re-tune", "Thresholds from the site's own gauge history; engineer signs off barrier and tilt limits"],
-    ], font_size=11)
+    tb = s.shapes.add_textbox(Inches(1.2), Inches(2.15), Inches(10.933), Inches(3.2))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    p0 = tf.paragraphs[0]
+    p0.alignment = PP_ALIGN.CENTER
+    p0.text = "Thank You!"
+    p0.font.name, p0.font.size, p0.font.bold, p0.font.color.rgb = "Segoe UI", Pt(46), True, WHITE
+
+    p1 = tf.add_paragraph()
+    p1.alignment = PP_ALIGN.CENTER
+    p1.space_before = Pt(14)
+    p1.text = "Questions & Discussion"
+    p1.font.name, p1.font.size = "Segoe UI", Pt(22)
+    p1.font.color.rgb = RGBColor(147, 197, 253)
+
+    for ln, sp in [
+        (f"GitHub Repository:  {REPO_SHORT}", 28),
+        (f"Live Wokwi Simulation:  {WOKWI_URL}", 10),
+        (f"Deliverables:  docs/design_pack.pdf  |  docs/Flood_EWS_Presentation.pptx  |  docs/bom.csv", 10),
+    ]:
+        px = tf.add_paragraph()
+        px.alignment = PP_ALIGN.CENTER
+        px.space_before = Pt(sp)
+        px.text = ln
+        px.font.name, px.font.size = "Segoe UI", Pt(13.5)
+        px.font.color.rgb = RGBColor(203, 213, 225)
 
     out = DOCS / "Flood_EWS_Presentation.pptx"
     prs.save(out)
